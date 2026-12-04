@@ -29,6 +29,29 @@ afterEach(() => {
 })
 
 describe('dashboard', () => {
+  it('loads protected views only after sign-in and removes them after sign-out', async () => {
+    let authenticated = false
+    const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === '/api/auth/login') {
+        expect(options?.body).toBe(JSON.stringify({ password: 'fixture password' }))
+        authenticated = true
+      }
+      if (path === '/api/auth/logout') authenticated = false
+      if (path.startsWith('/api/auth/')) return json({ required: true, authenticated })
+      if (path.startsWith('/api/alerts?')) return json([])
+      return json({ status: 'ok', model_version: 'model-1' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('Password', { exact: true }), { target: { value: 'fixture password' } })
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/auth/session'])
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Security overview' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Security overview' })).toBeNull()
+  })
+
   it('computes real alert totals and deduplicates linked investigations', () => {
     render(<Overview alerts={[first, second, { ...second, id: 'third' }]} />)
     expect(within(screen.getByText('Total alerts').closest('article')!).getByText('3')).toBeTruthy()
@@ -54,6 +77,7 @@ describe('dashboard', () => {
   it('shows an API failure and recovers on retry', async () => {
     let online = false
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      if (path === '/api/auth/session') return json({ required: false, authenticated: false })
       if (!online) throw new TypeError('Failed to fetch')
       if (path.includes('/alerts?')) return json([])
       return json({ status: 'ok', model_version: 'model-1' })
@@ -157,6 +181,7 @@ describe('dashboard', () => {
     const pendingRefresh = new Promise<Response>(resolve => { finishRefresh = resolve })
     const created = { ...incident, id: 'incident-2', title: 'Newly persisted incident', updated_at: '2026-11-21T13:00:00Z' }
     vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/session') return json({ required: false, authenticated: false })
       if (path.includes('/alerts?')) return ++alertLoads === 1 ? json([first, second]) : pendingRefresh
       if (path === '/api/incidents' && options.method === 'POST') return pending
       if (path.endsWith('/incident-1')) return json(incident)
