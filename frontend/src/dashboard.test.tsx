@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { Analyze } from './Analyze'
@@ -50,6 +50,46 @@ describe('dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Security overview' })).toBeNull()
+  })
+
+  it('offers back to top after a viewport of scrolling without leaving the current dashboard route', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      if (path === '/api/auth/session') return json({ required: false, authenticated: false })
+      if (path.includes('/alerts?')) return json([])
+      if (path === `/api/alerts/${first.id}`) return json(first)
+      return json({ status: 'ok', model_version: 'model-1' })
+    }))
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    window.location.hash = '#alerts'
+    vi.stubGlobal('scrollY', 0)
+    render(<App />)
+    const heading = await screen.findByRole('heading', { name: 'Alerts' })
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull()
+
+    vi.stubGlobal('scrollY', window.innerHeight)
+    act(() => { window.dispatchEvent(new Event('scroll')) })
+    fireEvent.click(screen.getByRole('button', { name: 'Back to top' }))
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' })
+    expect(document.activeElement).toBe(heading)
+    expect(window.location.hash).toBe('#alerts')
+
+    act(() => {
+      window.location.hash = `#alerts/${first.id}`
+      window.dispatchEvent(new Event('hashchange'))
+    })
+    expect(await screen.findByRole('complementary', { name: 'Alert details' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull()
+
+    act(() => {
+      window.location.hash = '#alerts'
+      window.dispatchEvent(new Event('hashchange'))
+    })
+    expect(screen.getByRole('button', { name: 'Back to top' })).toBeTruthy()
+    vi.stubGlobal('scrollY', 0)
+    act(() => { window.dispatchEvent(new Event('scroll')) })
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull()
   })
 
   it('downloads only the approved incident report fields', async () => {
