@@ -38,6 +38,7 @@ The [dataset citation catalog](../DATASETS_AND_CITATIONS.md) records exact relea
 | G33 | [Error analysis, qualification, and Zeek feature compatibility](level-2/LEVEL_2_EXPERIMENTAL_BASELINE.md#g33-error-analysis-and-qualification) |
 | G34 | [UNSW exporter assessment and Zeek-native feature contract](../LAB_GUIDE.md#qualify-the-zeek-native-feature-contract) |
 | G35 | [Zeek-native dataset qualification and TCP history projection](../LAB_GUIDE.md#g35-qualification-result) |
+| Independent DoS evaluation | [IoT-SFC results and coverage limits](level-2/LEVEL_2_IOT_SFC_EVALUATION.md) |
 
 ## Controlled lab records
 
