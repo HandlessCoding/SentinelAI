@@ -1,7 +1,31 @@
-import { ClipboardList, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
+import { ClipboardList, Download, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, incidentIds, type Alert, type Incident, type IncidentStatus } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useResource } from './shared'
+
+function downloadIncidentReport(incident: Incident) {
+  const report = {
+    schema_version: 1,
+    id: incident.id,
+    status: incident.status,
+    created_at: incident.created_at,
+    updated_at: incident.updated_at,
+    suspected_alert_ids: incident.alert_ids,
+  }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'incident-report.json'
+  try {
+    document.body.append(link)
+    link.click()
+  } finally {
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+}
 
 function IncidentForm({ unassigned, initialAlert, incident, change }: {
   unassigned: Alert[]; initialAlert?: string; incident?: Incident; change: () => void
@@ -168,7 +192,10 @@ export function Investigations({ alerts, selected, initialAlert, mode, revision,
           <IncidentForm key={incident.id + incident.updated_at} incident={incident} unassigned={unassigned} change={change} />
           <div className="linked-alerts"><h3><ClipboardList size={18} /> Linked alerts</h3>
             <div>{incident.alert_ids.map(id => <a className="button secondary" key={id} href={'#alerts/' + id}>#{shortId(id)}</a>)}
-              <a className="button secondary" href={'#notes/' + incident.id}>View notes</a></div>
+              <a className="button secondary" href={'#notes/' + incident.id}>View notes</a>
+              <button type="button" className="button secondary" onClick={() => downloadIncidentReport(incident)}>
+                <Download size={17} />Download incident report
+              </button></div>
           </div>
         </>)}
       {selected !== 'new' && detailError && <State kind="error" title="Could not load incident" detail={detailError}>
