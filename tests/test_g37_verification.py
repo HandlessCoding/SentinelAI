@@ -1,21 +1,26 @@
 """Check the G37 observer against fixed vectors and committed stream rows."""
 
+import os
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic_ns, sleep
 
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 from test_investigations import PostgreSQLSchemaTestCase
 
 from backend.models import ZeekFlow, ZeekStream
 from backend.zeek_stream import Source, ingest_batch, run_worker
-from verification.g37 import flow_identity, load_manifest, persistence_upper_bound_ns
+from verification.g37 import NativeLineObserver, flow_identity, load_manifest, persistence_upper_bound_ns
+from verification.g37_persistence import NormalLoadObserver
+from verification.g37_recovery import capture_recovery_backlog, verify_recovery_files
+from verification.g37_restart import RestartObserver, observe_timed_restart, read_restart_observation
 
 ROOT = Path(__file__).resolve().parents[1]
 FIRST = b'{"uid":"CG37","ts":1700000000.123456789,"proto":"tcp"}\n'
@@ -23,6 +28,86 @@ SECOND = FIRST.replace(b"123456789", b"123456790")
 
 
 class ObserverTests(unittest.TestCase):
+    def test_native_line_observation_brackets_completion_and_preserves_offsets(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "conn.log"
+            log.write_bytes(b"")
+            observer = NativeLineObserver(log)
+            self.assertEqual(observer.poll(), [])
+            log.write_bytes(FIRST[:-1])
+            before_incomplete = monotonic_ns()
+            self.assertEqual(observer.poll(), [])
+            after_incomplete = monotonic_ns()
+            with log.open("ab") as stream:
+                stream.write(b"\n" + SECOND)
+            before_complete = monotonic_ns()
+            first, second = observer.poll()
+            after_complete = monotonic_ns()
+
+            self.assertEqual((first.start_offset, first.end_offset), (0, len(FIRST)))
+            self.assertEqual((second.start_offset, second.end_offset), (len(FIRST), len(FIRST + SECOND)))
+            self.assertEqual(first.flow.timestamp_ns, 1700000000123456789)
+            self.assertEqual(second.flow.timestamp_ns, 1700000000123456790)
+            for observation in (first, second):
+                self.assertEqual(observation.file_identity, (log.stat().st_dev, log.stat().st_ino))
+                self.assertLessEqual(before_incomplete, observation.last_incomplete_start_ns)
+                self.assertLessEqual(observation.last_incomplete_start_ns, after_incomplete)
+                self.assertLessEqual(before_complete, observation.first_complete_end_ns)
+                self.assertLessEqual(observation.first_complete_end_ns, after_complete)
+            self.assertEqual(observer.poll(), [])
+
+    def test_native_line_observer_rejects_unbracketed_and_replaced_logs(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "conn.log"
+            log.write_bytes(FIRST)
+            with self.assertRaisesRegex(ValueError, "precede complete"):
+                NativeLineObserver(log).poll()
+
+            log.write_bytes(b"")
+            observer = NativeLineObserver(log)
+            self.assertEqual(observer.poll(), [])
+            log.rename(log.with_suffix(".log.1"))
+            log.write_bytes(SECOND)
+            with self.assertRaisesRegex(ValueError, "changed generation"):
+                observer.poll()
+
+    def test_native_line_observer_rejects_truncation_and_oversized_incomplete_lines(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "conn.log"
+            log.write_bytes(b"")
+            observer = NativeLineObserver(log)
+            self.assertEqual(observer.poll(), [])
+            log.write_bytes(FIRST)
+            self.assertEqual(len(observer.poll()), 1)
+            log.write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "shrank"):
+                observer.poll()
+
+            log.write_bytes(b"a" * 65536)
+            with self.assertRaisesRegex(ValueError, "Incomplete native line exceeded"):
+                NativeLineObserver(log).poll()
+
+    def test_native_line_observer_rejects_changes_to_an_observed_partial_line(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "conn.log"
+            log.write_bytes(FIRST[:-1])
+            observer = NativeLineObserver(log)
+            self.assertEqual(observer.poll(), [])
+            log.write_bytes(SECOND)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                observer.poll()
+            log.write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "shrank"):
+                observer.poll()
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX named pipe")
+    def test_native_line_observer_rejects_a_named_pipe(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "conn.log"
+            os.mkfifo(log)
+            with self.assertRaisesRegex(ValueError, "identifiable regular"):
+                NativeLineObserver(log).poll()
+
     def test_pins_the_approved_fixture(self):
         manifest = load_manifest(ROOT)
         self.assertEqual(manifest["fixture"]["flows"], ["tcp", "tcp", "udp"])
@@ -48,6 +133,170 @@ class ObserverTests(unittest.TestCase):
 
 
 class CommittedIdentityTests(PostgreSQLSchemaTestCase):
+    def test_timed_restart_matches_all_six_recovery_rows_to_committed_generations(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "conn.log"
+            lines = [FIRST.replace(b"CG37", f"Recovery{index}".encode("ascii")) for index in range(9)]
+            original = b"".join(lines[:3])
+            path.write_bytes(b"")
+            source = Source("pilot-restart", path, "session", "development", "fixture", "synthetic")
+            normal = NormalLoadObserver(
+                self.engine, source.capture_id, path, expected_rows=3, max_delay_ns=5 * 10**9
+            )
+            normal.poll()
+            phase_start = monotonic_ns()
+            path.write_bytes(original)
+            with Session(self.engine) as writer:
+                ingest_batch(writer, source)
+            worker_stopped = monotonic_ns()
+            normal.poll()
+            normal_proof = normal.finish(phase_start, monotonic_ns())
+            before = read_restart_observation(self.engine, source.capture_id, maximum_rows=9)
+            self.assertEqual((before.rows_seen, before.backlog_bytes), (3, 0))
+
+            with path.open("ab") as stream:
+                stream.write(b"".join(lines[3:6]))
+            identity = path.stat().st_dev, path.stat().st_ino
+            path.rename(path.with_suffix(".log.1"))
+            path.write_bytes(b"".join(lines[6:]))
+            backlog = capture_recovery_backlog(
+                path, identity, len(original), prior_keys={flow.key for flow in before.flows}
+            )
+            requested = monotonic_ns()
+            timers = {
+                "heartbeat_limit_ns": 15 * 10**9,
+                "drain_limit_ns": 60 * 10**9,
+                "worker_stopped_ns": worker_stopped,
+                "normal": normal_proof,
+            }
+            late = RestartObserver(before, backlog, requested, **timers)
+            last = normal_proof[-1]
+            wrong_offset = replace(last, line=replace(last.line, end_offset=last.line.end_offset + 1))
+            with self.assertRaisesRegex(ValueError, "drained, clean checkpoint"):
+                RestartObserver(
+                    before, backlog, requested, **{**timers, "normal": (*normal_proof[:-1], wrong_offset)}
+                )
+            snapshots = []
+            captured = []
+            restart_requests = []
+
+            def advance_worker():
+                with Session(self.engine) as writer:
+                    ingest_batch(writer, source)
+
+            def restart():
+                restart_requests.append(True)
+                advance_worker()
+
+            def observe(snapshot):
+                snapshots.append(snapshot)
+                if snapshot.rows_seen == 6:
+                    advance_worker()
+
+            result = observe_timed_restart(
+                self.engine,
+                source.capture_id,
+                path,
+                normal_proof,
+                {"poll_ms": 100, "heartbeat_within_seconds": 15, "recover_within_seconds": 60},
+                worker_stopped_ns=worker_stopped,
+                require_isolation=lambda: None,
+                request_restart=restart,
+                record_backlog=captured.append,
+                record_observation=observe,
+            )
+            self.assertEqual(restart_requests, [True])
+            self.assertEqual(captured, [backlog])
+            _, recovering, finished = snapshots
+            premature = RestartObserver(before, backlog, requested, **timers)
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                premature.check(replace(recovering, started_ns=requested - 1))
+            with self.assertRaisesRegex(ValueError, "heartbeat"):
+                late.check(replace(recovering, completed_ns=requested + timers["heartbeat_limit_ns"] + 1))
+            self.assertEqual(result.heartbeat_ns, recovering.completed_ns)
+            self.assertEqual(result.drained_ns, finished.completed_ns)
+            self.assertEqual(finished.rows_seen, 9)
+            self.assertEqual(finished.backlog_bytes, 0)
+            verify_recovery_files(path, backlog)
+
+    def test_normal_load_matches_only_independently_committed_rows_from_the_pilot_source(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "conn.log"
+            other_path = Path(folder) / "other.log"
+            path.write_bytes(b"")
+            other_path.write_bytes(FIRST)
+            source = Source("pilot-normal", path, "session", "development", "fixture", "synthetic")
+            other = Source("pilot-other", other_path, "session", "development", "fixture", "synthetic")
+            observer = NormalLoadObserver(
+                self.engine, source.capture_id, path, expected_rows=1, max_delay_ns=5 * 10**9
+            )
+            ready = observer.poll()
+            self.assertEqual(ready.committed, ())
+            self.assertLessEqual(ready.database_read_ns[1], ready.native_read_ns[0])
+            phase_start = monotonic_ns()
+            with Session(self.engine) as writer:
+                ingest_batch(writer, other)
+            path.write_bytes(FIRST)
+            pending = observer.poll()
+            self.assertEqual(pending.committed, ())
+            self.assertLessEqual(pending.native_read_ns[1], pending.database_read_ns[0])
+            precommit = []
+            with Session(self.engine) as writer:
+                event.listen(writer, "before_commit", lambda _: precommit.append(observer.poll()), once=True)
+                ingest_batch(writer, source)
+            self.assertEqual(len(precommit), 1)
+            self.assertEqual(precommit[0].committed, ())
+            (proof,) = observer.poll().committed
+            self.assertEqual(proof.line.flow, flow_identity(FIRST))
+            self.assertGreaterEqual(proof.committed_read_end_ns, proof.line.first_complete_end_ns)
+            self.assertEqual(
+                proof.upper_bound_ns, proof.committed_read_end_ns - proof.line.last_incomplete_start_ns
+            )
+            self.assertEqual(observer.poll().committed, ())
+            self.assertEqual(observer.finish(phase_start, monotonic_ns()), (proof,))
+
+    def test_normal_load_failure_is_terminal_even_if_extra_native_record_is_uncommitted(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "conn.log"
+            path.write_bytes(b"")
+            source = Source("pilot-extra", path, "session", "development", "fixture", "synthetic")
+            observer = NormalLoadObserver(
+                self.engine, source.capture_id, path, expected_rows=1, max_delay_ns=5 * 10**9
+            )
+            observer.poll()
+            start = monotonic_ns()
+            path.write_bytes(FIRST)
+            with Session(self.engine) as writer:
+                ingest_batch(writer, source)
+            self.assertEqual(len(observer.poll().committed), 1)
+            with path.open("ab") as stream:
+                stream.write(SECOND)
+            with self.assertRaisesRegex(ValueError, "additional or partial native records"):
+                observer.finish(start, monotonic_ns())
+            with self.assertRaisesRegex(ValueError, "observation is closed"):
+                observer.finish(start, monotonic_ns())
+
+    def test_normal_load_census_rechecks_committed_provenance(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "conn.log"
+            path.write_bytes(b"")
+            source = Source("pilot-changed", path, "session", "development", "fixture", "synthetic")
+            observer = NormalLoadObserver(
+                self.engine, source.capture_id, path, expected_rows=1, max_delay_ns=5 * 10**9
+            )
+            observer.poll()
+            start = monotonic_ns()
+            path.write_bytes(FIRST)
+            with Session(self.engine) as writer:
+                ingest_batch(writer, source)
+            self.assertEqual(len(observer.poll().committed), 1)
+            with self.engine.begin() as writer:
+                writer.execute(
+                    update(ZeekFlow).where(ZeekFlow.capture_id == source.capture_id).values(source_offset=1)
+                )
+            with self.assertRaisesRegex(ValueError, "source differs"):
+                observer.finish(start, monotonic_ns())
+
     @contextmanager
     def running_worker(self, source):
         stop = Event()

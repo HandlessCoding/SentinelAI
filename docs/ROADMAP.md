@@ -21,15 +21,28 @@
 **Offline development setup is complete.** SentinelAI-Ubuntu-Final
 demonstrated offline PostgreSQL and Zeek setup, Python application startup,
 migrations, health, and synthetic ingestion with restart persistence and
-duplicate replay protection. The v4 installer has media verification. A
-fresh install from v4, backup restore, and native live detection are pending.
+duplicate replay protection. A fresh v4 installation and a backup restore
+passed on separate offline guests. Native live detection remains unverified.
 [Milestone evidence](G37_OFFLINE_PROVISIONING.md)
 
-**Recommended next milestone:** verify the installed development workflow
-end to end with synthetic input, from the migrated guest database and worker
-through the API and browser. Close the recovery-media gap at the next
-approved recovery exercise. Consider the separate passive live pilot after
-the operator approves its environment and the open sensor gates.
+**G38 development verification passed.** The merged regression passed in
+hosted CI and on the installed Ubuntu guest with offline browser tooling.
+The guest test exercised the worker, PostgreSQL, API, dashboard, restart, and
+duplicate replay.
+
+**Pilot sensor rehearsal passed on November 26, 2026.** A fresh Ubuntu sensor
+and its separate offline rehearsal copy both accepted console login. The copy
+matched the clean package baseline. The simulated APT transaction showed five
+upgrades, 15 installs, and zero removals or downgrades. The actual offline
+install passed native Zeek, loopback PostgreSQL, restart, and duplicate replay
+checks. The exact merged G38 source passed 11 targeted checks on the copy.
+
+The passive live pilot passed on December 2, 2026. The two isolated guests
+completed the approved benign workload. The sensor reconciled live capture
+with packet evidence, recovered all nine combined flows, and counted the
+duplicate replay. The offline sensor-to-dashboard handoff also passed with
+those nine flows. G37 is at the human review checkpoint for the local changes.
+[Pilot attempt evidence](G37_OFFLINE_PROVISIONING.md#replacement-pair-pilot-verification)
 [Regression workflow](RELIABILITY_TESTING.md) · [Sensor pilot gates](adr/0002-g37-sensor-local-postgresql.md)
 
 ## Deferred research

@@ -149,8 +149,10 @@ def socket_endpoints(source_port, target_port):
     return [CLIENT, source_port, SENSOR, target_port]
 
 
-def client_group(group):
+def client_group(group, *, before_request=None):
     events = []
+    if before_request is not None:
+        before_request()
     udp = group[0].method == "udp"
     endpoint = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if udp
                 else HTTPConnection(SENSOR, HTTP_PORT, timeout=TIMEOUT, source_address=(CLIENT, 0)))
@@ -164,6 +166,8 @@ def client_group(group):
             connection.connect()
             endpoints = socket_endpoints(connection.sock.getsockname()[1], HTTP_PORT)
         for transaction in group:
+            if before_request is not None:
+                before_request()
             started = utc_now()
             if udp:
                 connection.send(transaction.id.encode("ascii") + b"\0" + transaction.request)

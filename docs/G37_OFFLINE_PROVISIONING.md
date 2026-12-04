@@ -21,19 +21,114 @@ The protected development archive contains the guest results, runtime
 receipts, dependency plan, and v3 and v4 media manifests. The application
 resume was separate from the package ISO. These records describe a
 development smoke. Live packet capture, native Zeek-to-worker handoff,
-detection quality, live sensor capacity, and recovery from the backup
-remain unverified. [Pilot acceptance criteria](adr/0002-g37-sensor-local-postgresql.md)
+detection quality, and live sensor capacity remain unverified.
+[Pilot acceptance criteria](adr/0002-g37-sensor-local-postgresql.md)
+
+## Fresh installation and recovery verification
+
+On 2026-11-25, a disposable guest booted from a fresh offline Ubuntu Server
+24.04.5 LTS installation. After correction of the disposable account setup,
+the verified v4 DVD completed its offline install. The package plan,
+migration, worker privileges, Zeek initialization, PostgreSQL restart
+persistence, duplicate replay, and backend smoke all passed. An independent
+post-install check found PostgreSQL 16.15 bound to loopback, Zeek 8.0.11,
+no incomplete dpkg packages, and no broken Python requirements.
+
+A separate standalone copy of the development backup booted offline. The
+restored development database was readable at migration
+`0004_zeek_browsing` and contained zero Zeek flows. Five synthetic
+observer and worker checks passed against the restored environment. Keep
+the console receipts with the protected host evidence.
 
 ## Offline media retained
 
 | Media | SHA-256 | Verification |
 | --- | --- | --- |
 | `sentinelai-offline-install-v3.iso` | `3f6e0266eed065627e9bff18a3545e6fdc72bbb887a909b1922076a3d87f1162` | Guest APT and resumed runtime demonstrated. Both VM optical configurations refer to this DVD. |
-| `sentinelai-offline-install-v4.iso` | `8b076c15f28c87b11a481263ea26a689d8bb41eecd07de48fa6225e1fba3a9b1` | Sealed media independently read and verified. Same APT transaction as v3, with a mount-directory permission fix. A fresh end-to-end v4 installation is unverified. |
+| `sentinelai-offline-install-v4.iso` | `8b076c15f28c87b11a481263ea26a689d8bb41eecd07de48fa6225e1fba3a9b1` | Sealed media independently verified. The fresh offline install and synthetic runtime checks passed on a disposable guest. |
 
 Keep the authenticated Ubuntu Server 24.04.5 LTS installer and its signature
 records alongside the application media. The pinned T4 sensor candidate and
 its provenance are separate research evidence.
+
+## Replacement pair pilot verification
+
+On November 26, the offline serial rehearsal demonstrated 33 renewed host
+permits and confirmed that the guest closed the capture gate when renewals
+stopped. In the first two-guest attempt, the host verified the isolated
+topology and both guests renewed their permits. The sensor stopped before
+packet capture because Ubuntu's journal command rejected the kernel selector.
+The corrected selector returned a cursor and successfully read the kernel
+journal after that cursor in an offline check on the same sensor.
+
+The second attempt stopped at the host serial pipe reconnect timeout before
+either guest launcher ran. After both guests restarted, the third attempt
+renewed both permits. Zeek's packet source toggled the guest's promiscuous
+flag, and the sensor monitor stopped the run before admitting the fixture.
+All three attempts ended with both replacement links verified down.
+
+With the links still disconnected, the corrected monitor allowed Zeek and
+tcpdump to start and stop and rejected an unexpected MTU change. The monitor
+accepts only the standalone kernel notification for the promiscuous flag on
+the approved sensor interface. The live host check requires VirtualBox to
+deny promiscuous forwarding for both replacement adapters.
+
+Attempt 04 renewed both host permits and matched three baseline flow tuples.
+The independent recorder captured 35 packets with zero kernel drops. The
+first-packet timestamp differences of 1, 10, and 1 microseconds stopped the
+pilot at the strict sub-microsecond check. The saved and fresh offline Zeek
+replays agreed exactly with the raw PCAP. Two isolated loopback comparisons
+using the same collectors reproduced the mismatch on all 40 flows without
+early Linux receive timestamping. With it enabled, all 40 flows matched
+exactly. Attempt 05 used early receive timestamping for both capture windows
+and retains the original timestamp, flow, and packet checks.
+
+Attempt 05 passed baseline reconciliation with three flows and 38 packets.
+The normal-load window finished with three committed rows and a drained
+checkpoint. The run stopped in the first recovery phase when the active
+`conn.log` disappeared. A rotated generation was present in the combined
+capture directory. Recovery, duplicate replay, and the dashboard batch remain
+pending. Both lab links were disconnected after the failure.
+
+Zeek 8.0.11 aligns its 370-second interval to a clock boundary. Capture startup
+and recovery admission can occur at any point within that interval. If the
+active path disappears or its generation changes before the three recovery
+rows have been observed, the pilot fails at that phase. A disconnected Zeek
+8.0.11 loopback probe confirmed that an explicitly selected UTC minute and
+one-hour interval rotated at the scheduled second, preserved the old inode,
+and wrote the next flow to a new inode without a process restart. The updated
+pilot uses that schedule for the combined capture and turns rotation off for
+the baseline. It records the scheduled time and retains the original recovery
+checks and deadlines.
+See [Zeek's rotation calculation](https://github.com/zeek/zeek/blob/v8.0.11/src/util.cc#L739-L765).
+
+Attempt 06 passed on December 2, 2026. Preflight found that the first image
+reused Attempt 05's run identifiers. Both guests were shut down with their
+links disconnected before rebuilding the image with fresh source, session,
+and capture IDs. The verified replacement kept the same workload, code,
+and thresholds. The client completed all four fixtures. The sensor reconciled
+three baseline flows and 34 packets, then nine combined flows and 112 packets.
+After worker recovery, all nine flows were committed with zero rejected rows
+and zero backlog. The duplicate control processed two lines and counted one
+duplicate. The host monitor recorded a successful closeout with both links
+down.
+
+The Attempt 06 dashboard handoff passed on December 2, 2026. With the
+sensor link disconnected, a local serial connection transferred the two
+sealed Zeek log generations. The receiver checked both digests against the
+hashes recorded by the sensor. A disposable PostgreSQL schema committed all
+nine records as recorded replay. Replaying the batch retained the same nine
+flow IDs, counted nine duplicates, and left zero rejected rows or backlog.
+The local API and Chromium dashboard showed all nine flows, the recorded
+source and observation point, and `unknown` ground truth. The browser harness
+used the existing fixture model at startup. This check covered traffic
+review and replay, and did not evaluate model predictions. Raw packets and
+original logs stayed on the sensor. The verified batch and receipts are in
+protected host storage.
+
+Attempt logs and console receipts are in protected host storage. The updated
+host and guest checks enforce the
+[capture and recovery gates](adr/0002-g37-sensor-local-postgresql.md#hard-acceptance-gates).
 
 ## VM setup retrospective
 
@@ -51,6 +146,11 @@ its provenance are separate research evidence.
    a completed guest run, and a sealed replacement image. Preserve the
    decisive receipts and hashes. The [Ubuntu guide](UBUNTU_DEVELOPMENT.md)
    owns daily setup, and the [roadmap](ROADMAP.md) owns milestone status.
+4. **Exercise the actual collectors before reconnecting the lab.** With
+   the replacement links disconnected, verify the kernel journal query,
+   both collector lifecycles, and rejection of an unexpected interface
+   change. Start each live run from a fresh boot of both guests so the host
+   connects to fresh VirtualBox serial pipe instances.
 
 ## Historical T5 sensor rehearsals
 

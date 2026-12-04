@@ -8,7 +8,7 @@ does not satisfy the sensor pilot's rehearsal or live validation criteria.
 
 ## Decision and rationale
 
-For the first isolated monitoring pilot, run Zeek, one ingestion worker, and a dedicated PostgreSQL instance on the existing Ubuntu sensor VM. Bind PostgreSQL only to `127.0.0.1` inside the guest. Keep the existing VirtualBox Internal Network isolation. NAT, bridged, host-only, and external networking require explicit approval. Start with one vCPU and 2 GiB RAM and use guest-side verification. Keep the Windows application intact and defer dashboard integration until live ingestion, persistence, recovery, and sensor health are verified. [Approved pilot scope](0001-passive-single-site-zeek-pilot.md)
+For the first isolated monitoring pilot, run Zeek, one ingestion worker, and a dedicated PostgreSQL instance on a dedicated Ubuntu sensor VM. Bind PostgreSQL only to `127.0.0.1` inside the guest. Keep the existing VirtualBox Internal Network isolation. NAT, bridged, host-only, and external networking require explicit approval. Start with one vCPU and 2 GiB RAM and use guest-side verification. Keep the Windows application intact and defer dashboard integration until live ingestion, persistence, recovery, and sensor health are verified. [Approved pilot scope](0001-passive-single-site-zeek-pilot.md)
 
 G36 verified ingestion from recorded replay. The current worker requires local PostgreSQL and commits flow inserts, file checkpoints, and health together. Co-location lets G37 exercise that transaction against native Zeek logs within the lab boundary. Offline transfer to Windows can support delayed review, but it would leave sensor-local persistence and recovery untested. The combined workload on the sensor VM remains unmeasured. The pilot will provide evidence for one bounded workload at one site. [G36 replay evidence](../LAB_GUIDE.md#g36-continuous-replay-verification) · [Database host restriction](../../backend/database.py#L16-L35) · [Worker contract](../DATABASE_SETUP.md#run-continuous-zeek-ingestion)
 
@@ -16,6 +16,13 @@ G36 verified ingestion from recorded replay. The current worker requires local P
 
 The historical G37 sensor candidate pins the revision after the G36.5
 engineering audit. [Historical candidate evidence](../G37_OFFLINE_PROVISIONING.md#historical-t4-sensor-provisioning)
+
+Preserve the G26 sensor as a research reference. Its rehearsal copy
+rejected the available console login, so the replacement pilot sensor
+starts from a fresh offline Ubuntu installation. Record the replacement's
+clean package baseline and verify its console login before cloning it for
+rehearsal. Rehearse the exact media and source revision intended for the
+replacement before attaching it to the pilot network.
 
 Deliver one versioned bundle as a read-only VirtualBox ISO if the sensor can mount it while retaining the existing Internal Network configuration. Use a package repository and Python wheel directory on the media. G26 used read-only virtual ISOs and verified Ubuntu 24.04.5 LTS on `amd64` with Zeek 8.0.11. Treat those as baseline evidence. Check the target's actual release, architecture, Python version and wheel ABI, Zeek version, and available disk before selecting bundle pins. [G26 provisioning evidence](../research/lab/LEVEL_2_G26_ZEEK_VERIFICATION.md) · [Lab baseline](../LAB_GUIDE.md#provision-isolated-guests)
 
