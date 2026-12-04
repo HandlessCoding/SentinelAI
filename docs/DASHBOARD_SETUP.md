@@ -122,6 +122,27 @@ failed request, retry to obtain the receipt for a batch that already committed
 and continue saving the remaining records. Re-uploading the same predictors
 in the same order uses the same keys after a reload.
 
+## Resumable CSV development mode
+
+This experimental workflow requires analyst authentication, the additive
+upload-job migration, and a separate worker process. It is disabled in the
+hosted demo. In an isolated development instance, enable
+`SENTINELAI_UPLOAD_JOBS=enabled` for FastAPI and
+`VITE_SENTINELAI_UPLOAD_JOBS=enabled` for the frontend. Run the worker with
+`python -m backend.upload_job_worker` against the same development database.
+
+The browser fingerprints the original file with bounded memory before sending
+it. The worker starts scoring as chunks arrive. Each request contains at most
+100 records and 2 MiB. To resume after an interruption, reopen the same browser
+and choose the original file. Previously accepted chunks are replayed by
+ordinal and content digest. Progress and individual chunk scores persist on
+the server. A failed chunk keeps its input so it can be retried separately.
+The prototype previews scores without creating alerts.
+
+Use synthetic data for this development mode. Deploying it on shared hosting
+requires a storage and retention policy, an operational worker deadline, and
+one-job-per-analyst ownership if the system moves beyond a single account.
+
 ## Build and test
 
 From `frontend/`:
