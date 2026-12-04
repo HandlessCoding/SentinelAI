@@ -1,6 +1,7 @@
 export type IncidentStatus = 'open' | 'investigating' | 'resolved'
 export type AlertStatus = 'unreviewed' | IncidentStatus
 export type NetworkRecord = Record<string, unknown>
+export const MAX_UPLOAD_RECORDS = 2_500
 
 export interface Alert {
   id: string
@@ -226,9 +227,9 @@ export function parseRecords(text: string): NetworkRecord[] {
     throw new Error('Enter valid JSON or load the synthetic example.')
   }
   const records = parsed && typeof parsed === 'object' && 'records' in parsed ? parsed.records : parsed
-  if (!Array.isArray(records) || records.length < 1 || records.length > 100 ||
+  if (!Array.isArray(records) || records.length < 1 || records.length > MAX_UPLOAD_RECORDS ||
       records.some(record => !record || typeof record !== 'object' || Array.isArray(record))) {
-    throw new Error('Provide an array of 1 to 100 record objects.')
+    throw new Error(`Provide an array of 1 to ${MAX_UPLOAD_RECORDS.toLocaleString('en-US')} record objects.`)
   }
   return records
 }

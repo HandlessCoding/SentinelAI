@@ -1,4 +1,4 @@
-import { batchBody, type PreparedCsv } from './api'
+import { batchBody, type NetworkRecord, type PreparedCsv } from './api'
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024
 const encoder = new TextEncoder()
@@ -15,7 +15,7 @@ export function planCsvBatches({
   records,
   batch_size: rowLimit,
   upload_id: upload,
-}: PreparedCsv): CsvBatch[] {
+}: Omit<PreparedCsv, 'columns' | 'records'> & { records: NetworkRecord[] }): CsvBatch[] {
   if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > 100) {
     throw new Error('The API returned an invalid batch size.')
   }
