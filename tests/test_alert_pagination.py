@@ -91,6 +91,19 @@ class AlertPaginationTests(unittest.TestCase):
                 response = self.client.get("/alerts/page", params={**params, "cursor": cursor, **update})
                 self.assertEqual(response.status_code, 422)
 
+    def test_search_is_case_insensitive_literal_and_cursor_scoped(self):
+        page = self.client.get("/alerts/page", params={"q": "SYNTHETIC", "limit": 1}).json()
+        self.assertEqual(self.ids(page["alerts"]), [1])
+        self.assertEqual(
+            self.client.get("/alerts/page", params={"q": "%"}).json(),
+            {"alerts": [], "next_cursor": None},
+        )
+        response = self.client.get(
+            "/alerts/page",
+            params={"q": "unreviewed", "limit": 1, "cursor": page["next_cursor"]},
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_empty_page_has_no_cursor(self):
         response = self.client.get("/alerts/page", params={"status": "resolved"})
         self.assertEqual(response.json(), {"alerts": [], "next_cursor": None})

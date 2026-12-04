@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import and_, or_, select
+from sqlalchemy import String, and_, cast, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -151,15 +151,37 @@ def list_alerts(
     return [alert_info(row) for row in db.execute(query.limit(limit).offset(offset))]
 
 
+def search_alerts(query, search):
+    if not search:
+        return query
+    fields = (
+        cast(Alert.id, String).icontains(search, autoescape=True),
+        cast(Alert.batch_id, String).icontains(search, autoescape=True),
+        PredictionBatch.model_version.icontains(search, autoescape=True),
+    )
+    matches = [
+        predicate for label, predicate in (
+            ("unreviewed", Alert.incident_id.is_(None)), ("open", Incident.status == "open"),
+            ("investigating", Incident.status == "investigating"), ("resolved", Incident.status == "resolved"),
+        ) if search in label
+    ]
+    return query if search in "suspected attack" else query.where(or_(*fields, *matches))
+
+
 @router.get("/alerts/page", response_model=AlertPage)
 def list_alert_page(
     db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
     min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    q: Annotated[str | None, Query(max_length=160)] = None,
 ):
-    query = filtered_alert_query(status, batch_id, min_probability)
-    scope = sha256(json.dumps([status, str(batch_id) if batch_id else None, min_probability, limit]).encode()).hexdigest()
+    search = (q or "").strip().lower()
+    if chr(0) in search:
+        raise HTTPException(status_code=422, detail="Invalid alert search text.")
+    query = search_alerts(filtered_alert_query(status, batch_id, min_probability), search)
+    scope_fields = [status, str(batch_id) if batch_id else None, min_probability, limit, search]
+    scope = sha256(json.dumps(scope_fields).encode()).hexdigest()
     if cursor is not None:
         try:
             boundary = AlertCursor.model_validate_json(b64decode(cursor, altchars=b"-_", validate=True))

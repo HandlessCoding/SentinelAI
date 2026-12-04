@@ -1,7 +1,7 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, incidentIds, type Alert, type AlertStatus } from './api'
-import { dateTime, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
+import { dateTime, message, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
 
 export function AlertTable({ alerts }: { alerts: Alert[] }) {
   if (!alerts.length) return <State title="No alerts to show" />
@@ -92,7 +92,69 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
   </>
 }
 
-export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; selected?: string; revision: number }) {
+function AlertPages({ filters }: { filters: string }) {
+  const [retry, setRetry] = useState(0)
+  const [more, setMore] = useState<{ alerts: Alert[]; next_cursor: string | null } | null>(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string>()
+  const request = useRef<AbortController | null>(null)
+  const seen = useRef(new Set<string>())
+  const load = useCallback((signal: AbortSignal) => api.alertPage(filters, null, signal), [filters])
+  const first = useResource(load, undefined, retry)
+  const page = more ?? first.value
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function loadMore(cursor: string) {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setPending(true)
+    setError(undefined)
+    try {
+      const next = await api.alertPage(filters, cursor, controller.signal)
+      if (controller.signal.aborted) return
+      if (next.next_cursor === cursor || (next.next_cursor && seen.current.has(next.next_cursor))) {
+        throw new Error('Alert pages stopped advancing. Refresh to try again.')
+      }
+      seen.current.add(cursor)
+      setMore(previous => {
+        const alerts = new Map((previous?.alerts ?? first.value?.alerts ?? []).map(alert => [alert.id, alert]))
+        for (const alert of next.alerts) alerts.set(alert.id, alert)
+        return { alerts: [...alerts.values()], next_cursor: next.next_cursor }
+      })
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(message(reason))
+    } finally {
+      request.current = null
+      if (!controller.signal.aborted) setPending(false)
+    }
+  }
+
+  if (first.loading) return <State kind="loading" title="Loading alerts" />
+  if (first.error) return <State kind="error" title="Could not load alerts" detail={first.error}>
+    <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry</button>
+  </State>
+  if (!page) return null
+  const cursor = page.next_cursor
+  return <>
+    <p role="status">{page.alerts.length} {page.alerts.length === 1 ? 'alert' : 'alerts'} loaded</p>
+    <AlertTable alerts={page.alerts} />
+    {error && <State kind="error" title="Could not load more alerts" detail={error} />}
+    {cursor !== null && <button className="button secondary" disabled={pending} onClick={() => void loadMore(cursor)}>
+      {pending ? 'Loading alerts…' : 'Load more'}
+    </button>}
+  </>
+}
+
+function alertFilters(query: string, status: AlertStatus | '', minimum: string) {
+  const params = new URLSearchParams({ limit: '50' })
+  if (query.trim()) params.set('q', query.trim())
+  if (status) params.set('status', status)
+  if (minimum) params.set('min_probability', minimum)
+  return params.toString()
+}
+
+export function Alerts({ selected, revision }: { selected?: string; revision: number }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<AlertStatus | ''>('')
   const [minimum, setMinimum] = useState('')
@@ -101,17 +163,11 @@ export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; select
   const loadDetail = useCallback((signal: AbortSignal) => api.alert(selected!, signal), [selected, revision])
   const detail = useResource(selected ? loadDetail : null)
   useDetailFocus(selected, closeButton, searchInput)
-  const search = query.trim().toLowerCase()
-  const filtered = alerts.filter(alert => {
-    const terms = [alert.id, alert.batch_id, alert.model_version, 'suspected attack', statuses[alert.investigation_status]]
-    return (!status || status === alert.investigation_status) &&
-      (!minimum || alert.attack_probability >= Number(minimum)) &&
-      terms.some(term => term.toLowerCase().includes(search))
-  })
+  const filters = alertFilters(query, status, minimum)
   return <section className="panel">
-    <div className="panel-heading"><div><h2>Alert queue</h2><p>{filtered.length} of {alerts.length} alerts</p></div></div>
+    <div className="panel-heading"><h2>Alert queue</h2></div>
     <div className="filters">
-      <label className="search"><Search size={18} /><input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search ID, batch, model…" aria-label="Search alerts" /></label>
+      <label className="search"><Search size={18} /><input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search ID, batch, model…" maxLength={160} aria-label="Search alerts" /></label>
       <label className="filter"><Filter size={16} /><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value as AlertStatus | '')}>
         <option value="">All statuses</option>
         {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -120,7 +176,7 @@ export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; select
         <option value="">Any probability</option><option value="0.7">70% and above</option><option value="0.85">85% and above</option><option value="0.95">95% and above</option>
       </select></label>
     </div>
-    <AlertTable alerts={filtered} />
+    <AlertPages key={revision + ':' + filters} filters={filters} />
     {selected && <aside className="detail-pane" aria-label="Alert details" onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault()

@@ -222,6 +222,11 @@ export const api = {
     request<{ flows: TrafficFlow[]; page_cursor: string; next_cursor: string | null }>('/traffic/flows?' + query, { signal }),
   trafficFlow: (id: string, signal?: AbortSignal) =>
     request<TrafficDetail>('/traffic/flows/' + encodeURIComponent(id), { signal }),
+  alertPage: (filters: string, cursor: string | null, signal: AbortSignal) => {
+    const query = new URLSearchParams(filters)
+    if (cursor !== null) query.set('cursor', cursor)
+    return request<{ alerts: Alert[]; next_cursor: string | null }>('/alerts/page?' + query, { signal })
+  },
   async alerts(signal?: AbortSignal) {
     const alerts = new Map<string, Alert>()
     const seen = new Set<string>()

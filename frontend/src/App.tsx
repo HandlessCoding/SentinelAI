@@ -123,7 +123,8 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   }, [revision])
 
   const model = useResource(useCallback((signal: AbortSignal) => api.model(signal), [revision]))
-  const alerts = useResource(page === 'traffic' ? null : api.alerts, undefined, revision)
+  const needsAllAlerts = ['overview', 'incidents', 'notes'].includes(page)
+  const alerts = useResource(needsAllAlerts ? api.alerts : null, undefined, revision)
   const current = pages[page]
 
   return <div className="shell">
@@ -167,13 +168,13 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
           </div>
         </div>
         {page === 'analyze' ? <Analyze model={model.value} refresh={refresh} /> : page === 'traffic' ?
-          <Traffic selected={selected} revision={revision} refresh={refresh} /> : <>
+          <Traffic selected={selected} revision={revision} refresh={refresh} /> : page === 'alerts' ?
+          <Alerts selected={selected} revision={revision} /> : <>
           {alerts.loading && <div className="panel"><State kind="loading" title="Loading workspace data" /></div>}
           {alerts.error && <div className="panel"><State kind="error" title="Could not load alerts" detail={alerts.error}>
             <button className="button secondary" onClick={refresh}>Retry</button>
           </State></div>}
           {alerts.value && page === 'overview' && <Overview alerts={alerts.value} />}
-          {alerts.value && page === 'alerts' && <Alerts alerts={alerts.value} selected={selected} revision={revision} />}
           {alerts.value && (page === 'incidents' || page === 'notes') &&
             <Investigations alerts={alerts.value} selected={selected} initialAlert={initialAlert} mode={page} change={refresh} revision={revision} />}
         </>}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { Analyze } from './Analyze'
@@ -108,14 +108,60 @@ describe('dashboard', () => {
     expect(screen.getByText('No alerts to show')).toBeTruthy()
   })
 
-  it('filters alerts by status and searches the batch ID', () => {
-    render(<Alerts alerts={[first, second]} revision={0} />)
-    expect(screen.getByText('2 of 2 alerts')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Search alerts'), { target: { value: 'batch-found' } })
+  it('loads only the first alert page, retries a later page, and starts fresh when filters change', async () => {
+    let failOnce = true
+    const fetcher = vi.fn(async (path: string) => {
+      const query = new URL(path, 'http://localhost').searchParams
+      if (query.has('status')) return json({ alerts: [], next_cursor: null })
+      if (query.has('q')) return json({ alerts: [first], next_cursor: null })
+      if (query.has('cursor')) {
+        if (failOnce) {
+          failOnce = false
+          return json({ detail: 'Database unavailable.' }, 503)
+        }
+        return json({ alerts: [second], next_cursor: null })
+      }
+      return json({ alerts: [first], next_cursor: 'second' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<Alerts revision={0} />)
+    expect(await screen.findByText('#A0000001')).toBeTruthy()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('Could not load more alerts')).toBeTruthy()
     expect(screen.getByText('#A0000001')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('#A0000002')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Search alerts'), { target: { value: 'batch-found' } })
+    expect(await screen.findByText('1 alert loaded')).toBeTruthy()
     expect(screen.queryByText('#A0000002')).toBeNull()
     fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'open' } })
-    expect(screen.getByText('0 of 2 alerts')).toBeTruthy()
+    expect(await screen.findByText('No alerts to show')).toBeTruthy()
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/alerts/page?limit=50&q=batch-found&status=open')
+  })
+
+  it('ignores a late alert page after changing filters', async () => {
+    let finish = (_response: Response) => {}
+    let previous: AbortSignal | null | undefined
+    const deferred = new Promise<Response>(resolve => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
+      const params = new URL(path, 'http://localhost').searchParams
+      if (params.has('cursor')) {
+        previous = options.signal
+        return deferred
+      }
+      if (params.has('status')) return json({ alerts: [first], next_cursor: null })
+      return json({ alerts: [first], next_cursor: 'next' })
+    }))
+    render(<Alerts revision={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'unreviewed' } })
+    expect(previous?.aborted).toBe(true)
+    expect(await screen.findByText('#A0000001')).toBeTruthy()
+    await act(async () => finish(json({ alerts: [second], next_cursor: null })))
+    expect(screen.queryByText('#A0000002')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 
   it('shows an API failure and recovers on retry', async () => {

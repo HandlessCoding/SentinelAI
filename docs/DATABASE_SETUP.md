@@ -55,7 +55,7 @@ creating database records.
 |---|---|
 | `POST /analyze` | Score a batch of 1–100 prepared UNSW-NB15 records and atomically save the batch and its suspected-attack alerts |
 | `GET /alerts` | List alerts, optionally filtered by `batch_id`, `status`, or `min_probability`. Use `limit` (1–100) and `offset` to page. |
-| `GET /alerts/page` | List alerts using a cursor. Pass the returned `next_cursor` with the same filters and limit until it is null. Alerts inserted ahead of the cursor appear after refresh. This is not a frozen snapshot: inserts behind the cursor and status changes can affect later pages. |
+| `GET /alerts/page` | List alerts using a cursor. Optional `q` searches IDs, model versions, detection and status labels. Pass the returned `next_cursor` with the same filters and limit until it is null. Alerts inserted ahead of the cursor appear after refresh. This is not a frozen snapshot: inserts behind the cursor and status changes can affect later pages. |
 | `GET /alerts/{alert_id}` | Read an alert with its model version, attack probability, prediction time, batch reference, and investigation status |
 | `POST /incidents` | Open an investigation with a title and one or more unassigned alert IDs |
 | `GET /incidents/{incident_id}` | Read an investigation with its linked alerts and analyst notes |
