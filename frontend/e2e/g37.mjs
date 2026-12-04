@@ -166,7 +166,7 @@ async function csvAndNavigation(page) {
   await page.getByRole('button', { name: 'Analyze CSV' }).click()
   await expect(page.getByText('5 of 5 records scored')).toBeVisible()
   await save.click()
-  await expect(page.getByText('5 of 5 records submitted Â· 1 saved alerts')).toBeVisible()
+  await expect(page.getByText('5 of 5 records submitted · 1 saved alerts')).toBeVisible()
   assert.equal(writes.length, 3)
   await page.getByRole('link', { name: 'Alerts', exact: true }).focus()
   await page.keyboard.press('Enter')
