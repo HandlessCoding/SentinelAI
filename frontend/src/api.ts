@@ -144,6 +144,12 @@ function notifySessionExpiry(response: Response, path: string, signal?: AbortSig
   }
 }
 
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
@@ -152,7 +158,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     notifySessionExpiry(response, path, options.signal)
     const detail = body?.detail
-    throw new Error(typeof detail === 'string' ? detail : `The API returned HTTP ${response.status}.`)
+    throw new ApiError(response.status, typeof detail === 'string' ? detail : `The API returned HTTP ${response.status}.`)
   }
   if (body === null) throw new Error('The API returned an unreadable response.')
   return body as T
@@ -168,10 +174,46 @@ async function requestSession(path: string, options: RequestInit): Promise<Local
 
 export const batchBody = (records: NetworkRecord[]) => JSON.stringify({ records })
 
+export interface UploadProgress {
+  job_id: string
+  status: 'uploading' | 'sealed'
+  chunk_count: number
+  record_count: number
+  scored_records: number
+  failed_chunks: number[]
+  more_failures: boolean
+}
+
+export interface UploadChunkResult {
+  ordinal: number
+  first_record: number
+  record_count: number
+  status: 'queued' | 'running' | 'succeeded' | 'failed'
+  model_version: string | null
+  failure_code: string | null
+  predictions: PredictionBatch['predictions'] | null
+}
+
+const uploadPath = (id: string) => '/upload-jobs/' + encodeURIComponent(id)
+
 export const api = {
   localSession: (signal?: AbortSignal) => requestSession('/auth/session', { signal }),
   signIn: (password: string) => requestSession('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
   signOut: () => requestSession('/auth/logout', { method: 'POST' }),
+  createUpload: (id: string, sourceDigest: string, signal: AbortSignal) =>
+    request(uploadPath(id), { method: 'PUT', body: JSON.stringify({ source_digest: sourceDigest }), signal }),
+  uploadChunk: (id: string, ordinal: number, csv: string, signal: AbortSignal) =>
+    request(uploadPath(id) + '/csv-chunks/' + ordinal, {
+      method: 'PUT', headers: { 'Content-Type': 'text/csv' }, body: csv, signal,
+    }),
+  sealUpload: (id: string, chunkCount: number, signal: AbortSignal) =>
+    request(uploadPath(id) + '/finish', { method: 'PUT', body: JSON.stringify({ chunk_count: chunkCount }), signal }),
+  uploadProgress: (id: string, signal: AbortSignal) =>
+    request<UploadProgress>(uploadPath(id) + '/progress', { signal }),
+  uploadChunkResult: (id: string, ordinal: number, signal: AbortSignal) =>
+    request<UploadChunkResult>(uploadPath(id) + '/chunks/' + ordinal, { signal }),
+  retryUploadChunk: (id: string, ordinal: number) =>
+    request<UploadChunkResult>(uploadPath(id) + '/chunks/' + ordinal + '/retry', { method: 'POST' }),
   health: (signal?: AbortSignal) => request<{ status: 'ok' }>('/health', { signal }),
   model: (signal?: AbortSignal) => request<ModelInfo>('/model/info', { signal }),
   trafficSummary: (signal?: AbortSignal) => request<TrafficSummary>('/traffic/summary', { signal }),

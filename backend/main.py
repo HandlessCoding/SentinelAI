@@ -18,6 +18,8 @@ from backend.local_auth import router as auth_router
 from backend.routes import router
 from backend.schemas import MAX_BATCH_SIZE
 from backend.traffic import router as traffic_router
+from backend.upload_jobs import router as upload_jobs_router
+from backend.upload_jobs import upload_jobs_enabled
 from ml.inference import DEFAULT_ARTIFACT_DIR, FROZEN_PIPELINE_SHA256, load_model
 
 logger = logging.getLogger(__name__)
@@ -70,6 +72,8 @@ def create_app(model_loader=load_local_model):
     app.include_router(investigation_router)
     app.include_router(csv_router)
     app.include_router(traffic_router)
+    if upload_jobs_enabled(authenticated=app.state.local_auth is not None):
+        app.include_router(upload_jobs_router)
     return app
 
 
