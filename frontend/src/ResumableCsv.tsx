@@ -20,7 +20,8 @@ async function sendChunk(id: string, ordinal: number, csv: string, signal: Abort
 
 export function ResumableCsv() {
   const [job, setJob] = useState(() => window.localStorage.getItem(storageKey) ?? '')
-  const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<'idle' | 'fingerprint' | 'upload'>('idle')
+  const busy = phase !== 'idle'
   const [retrying, setRetrying] = useState(false)
   const [error, setError] = useState('')
   const [chunk, selectChunk] = useState(1)
@@ -44,12 +45,13 @@ export function ResumableCsv() {
     const id = job || crypto.randomUUID()
     window.localStorage.setItem(storageKey, id)
     setJob(id)
-    setBusy(true)
+    setPhase('fingerprint')
     setError('')
     let ordinal = 0
     try {
       const fingerprint = await fingerprintCsv(file, signal)
       await api.createUpload(id, fingerprint, signal)
+      setPhase('upload')
       for await (const csv of streamCsvChunks(file, signal)) {
         signal.throwIfAborted()
         await sendChunk(id, ++ordinal, csv, signal)
@@ -60,7 +62,7 @@ export function ResumableCsv() {
       if (!signal.aborted) setError(message(failure))
     } finally {
       operation.current = null
-      setBusy(false)
+      setPhase('idle')
     }
   }
 
@@ -84,6 +86,7 @@ export function ResumableCsv() {
           if (file) void upload(file)
         }} />
     </label>
+    {phase === 'fingerprint' && <p>Checking file identity before upload…</p>}
     {busy && <button type="button" onClick={() => operation.current?.abort()}>Pause upload</button>}
     {job && !busy && <button type="button" onClick={() => {
       window.localStorage.removeItem(storageKey)

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { streamCsvChunks } from './streamCsvChunks'
+import { fingerprintCsv, streamCsvChunks } from './streamCsvChunks'
 
 async function read(input: string) {
   const chunks: string[] = []
@@ -30,4 +30,15 @@ describe('streamCsvChunks', () => {
     const iterator = streamCsvChunks(new Blob(['value\nexample']), controller.signal)
     await expect(iterator.next()).rejects.toMatchObject({ name: 'AbortError' })
   })
+})
+
+it('fingerprints the original file and rejects a same-size change or cancellation', async () => {
+  const prefix = 'a'.repeat(1024 * 1024)
+  const controller = new AbortController()
+  const original = await fingerprintCsv(new Blob([prefix, 'x']), controller.signal)
+  expect(original).toMatch(/^[0-9a-f]{64}$/)
+  expect(await fingerprintCsv(new Blob([prefix + 'x']), controller.signal)).toBe(original)
+  expect(await fingerprintCsv(new Blob([prefix, 'y']), controller.signal)).not.toBe(original)
+  controller.abort()
+  await expect(fingerprintCsv(new Blob([prefix]), controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
 })

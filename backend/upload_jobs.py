@@ -187,10 +187,11 @@ class UploadChunkResult(BaseModel):
 @router.get("/{job_id}/progress", response_model=UploadProgress)
 def get_upload_progress(job_id: UUID, db: Database):
     job = find_job(db, job_id)
-    chunks = select(UploadChunk).where(UploadChunk.job_id == job_id)
+    uploaded = (UploadChunk.job_id == job_id, UploadChunk.ordinal <= job.chunk_count)
+    chunks = select(UploadChunk).where(*uploaded)
     scored = db.scalar(
         select(func.coalesce(func.sum(UploadChunk.record_count), 0))
-        .where(UploadChunk.job_id == job_id, UploadChunk.status == "succeeded")
+        .where(*uploaded, UploadChunk.status == "succeeded")
     )
     failures = list(db.scalars(
         chunks.with_only_columns(UploadChunk.ordinal)
