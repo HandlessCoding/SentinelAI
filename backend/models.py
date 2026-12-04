@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -182,3 +183,40 @@ class ZeekStream(Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     capture: Mapped[ZeekCapture] = relationship()
+
+
+class UploadJob(Base):
+    __tablename__ = "upload_jobs"
+    __table_args__ = (
+        CheckConstraint("chunk_count >= 0", name="ck_upload_jobs_chunk_count"),
+        CheckConstraint("record_count >= chunk_count", name="ck_upload_jobs_record_count"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    source_digest: Mapped[str] = mapped_column(String(64))
+    chunk_count: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    record_count: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UploadChunk(Base):
+    __tablename__ = "upload_chunks"
+    __table_args__ = (
+        CheckConstraint("ordinal > 0", name="ck_upload_chunks_ordinal"),
+        CheckConstraint("record_count BETWEEN 1 AND 100", name="ck_upload_chunks_record_count"),
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="ck_upload_chunks_status"),
+        Index("ix_upload_chunks_queue", "status", "job_id", "ordinal"),
+    )
+
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("upload_jobs.id"), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    first_record: Mapped[int] = mapped_column(BigInteger)
+    request_sha256: Mapped[str] = mapped_column(String(64))
+    record_count: Mapped[int]
+    records: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
+    predictions: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
+    model_version: Mapped[str | None] = mapped_column(String(80))
+    decision_threshold: Mapped[float | None] = mapped_column(Double)
+    failure_code: Mapped[str | None] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(12), server_default="queued")

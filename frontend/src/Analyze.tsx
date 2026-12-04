@@ -2,6 +2,7 @@ import { Braces, FileSpreadsheet, FileUp, FlaskConical, Play, ShieldAlert } from
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { api, parseRecords, type ModelInfo, type PredictionBatch, type Receipt } from './api'
 import { CsvAnalysis } from './CsvAnalysis'
+import { ResumableCsv } from './ResumableCsv'
 import { planCsvBatches } from './csvBatches'
 import demo from './synthetic-records.json'
 import { message, percentage, shortId, State } from './shared'
@@ -39,6 +40,7 @@ export function Analyze({ model, refresh }: AnalyzeProps) {
     </div>
     <div role="tabpanel" id="csv-analysis" aria-labelledby="csv-tab" hidden={mode !== 'csv'}>
       <CsvAnalysis refresh={refresh} />
+      {import.meta.env.VITE_SENTINELAI_UPLOAD_JOBS === 'enabled' && <ResumableCsv />}
     </div>
   </>
 }
