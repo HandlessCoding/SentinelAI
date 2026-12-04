@@ -52,6 +52,50 @@ describe('dashboard', () => {
     expect(screen.queryByRole('heading', { name: 'Security overview' })).toBeNull()
   })
 
+  it('downloads only the approved incident report fields', async () => {
+    const privateIncident: Incident = {
+      ...incident,
+      notes: [{ id: 'note-1', incident_id: incident.id, author: 'Analyst', text: 'Private note', created_at: incident.created_at }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => json(privateIncident)))
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:incident-report')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = revokeObjectURL
+    })
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe('incident-report.json')
+    })
+    try {
+      render(<Investigations alerts={[second]} selected={incident.id} mode="incidents" revision={0} change={vi.fn()} />)
+      const button = await screen.findByRole('button', { name: 'Download incident report' }, { timeout: 500 })
+      expect(download).not.toHaveBeenCalled()
+      fireEvent.click(button)
+      expect(download).toHaveBeenCalledOnce()
+      expect(createObjectURL).toHaveBeenCalledOnce()
+      const [[blob]] = createObjectURL.mock.calls
+      expect(blob.type).toBe('application/json;charset=utf-8')
+      const content = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = reject
+        reader.readAsText(blob)
+      })
+      expect(JSON.parse(content)).toEqual({
+        schema_version: 1,
+        id: 'incident-1',
+        status: 'open',
+        created_at: '2026-11-21T12:00:00Z',
+        updated_at: '2026-11-21T12:00:00Z',
+        suspected_alert_ids: ['a0000002-0000-0000-0000-000000000000'],
+      })
+      await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:incident-report'))
+    } finally {
+      download.mockRestore()
+    }
+  })
+
   it('computes real alert totals and deduplicates linked investigations', () => {
     render(<Overview alerts={[first, second, { ...second, id: 'third' }]} />)
     expect(within(screen.getByText('Total alerts').closest('article')!).getByText('3')).toBeTruthy()
