@@ -98,7 +98,7 @@ describe('dashboard', () => {
       expect(Object.keys(records[0])).toHaveLength(42)
       if (path === '/api/predict') {
         return json({ model_version: 'model-1', decision_threshold: .5,
-          predictions: [{ label: 1, classification: 'attack', attack_probability: .91 }] })
+          predictions: records.map(() => ({ label: 1, classification: 'attack', attack_probability: .91 })) })
       }
       return json({ batch_id: first.batch_id, record_count: 3, alert_ids: [first.id] })
     })
@@ -107,7 +107,7 @@ describe('dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load synthetic example' }))
     expect(screen.getByText(/Synthetic example loaded/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Preview predictions' }))
-    expect(await screen.findByText('91.0%')).toBeTruthy()
+    expect(await screen.findAllByText('91.0%')).toHaveLength(3)
     expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/predict'])
     fireEvent.click(screen.getByRole('button', { name: 'Analyze and save alerts' }))
     expect(await screen.findByText('Batch saved')).toBeTruthy()
@@ -117,6 +117,29 @@ describe('dashboard', () => {
     const keys = analysisCalls.map(([, options]) => new Headers(options.headers).get('Idempotency-Key'))
     expect(keys[0]).toBeTruthy()
     expect(keys[0]).toBe(keys[1])
+  })
+
+  it('splits large JSON, then retries a partial save with the original batch keys', async () => {
+    const requests: { size: number; key: string | null }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, options: RequestInit) => {
+      const size = JSON.parse(String(options.body)).records.length
+      const key = new Headers(options.headers).get('Idempotency-Key')
+      requests.push({ size, key })
+      if (requests.length === 2) return json({ detail: 'Temporary outage' }, 503)
+      return json({ batch_id: `batch-${size}`, record_count: size, alert_ids: [] })
+    }))
+    render(<Analyze refresh={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Network records JSON'), {
+      target: { value: JSON.stringify(Array.from({ length: 101 }, () => ({}))) },
+    })
+    const save = screen.getByRole('button', { name: 'Analyze and save alerts' })
+    fireEvent.click(save)
+    expect(await screen.findByText(/Saving stopped at record 101/)).toBeTruthy()
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.getAllByText('Batch saved')).toHaveLength(2))
+    expect(requests.map(r => r.size)).toEqual([100, 1, 100, 1])
+    expect(requests.slice(0, 2)).toEqual(requests.slice(2))
+    expect(requests[0].key).not.toEqual(requests[1].key)
   })
 
   it('opens a case from an alert and posts notes to the chosen incident', async () => {
@@ -218,7 +241,8 @@ describe('request helpers', () => {
   it('rejects malformed or oversized JSON before making a request', () => {
     expect(() => parseRecords('{')).toThrow('valid JSON')
     expect(() => parseRecords('{"records":[null]}')).toThrow('record objects')
-    expect(() => parseRecords(JSON.stringify(Array.from({ length: 101 }, () => ({}))))).toThrow('1 to 100')
+    expect(parseRecords(JSON.stringify(Array.from({ length: 101 }, () => ({}))))).toHaveLength(101)
+    expect(() => parseRecords(JSON.stringify(Array.from({ length: 2_501 }, () => ({}))))).toThrow('1 to 2,500')
     expect(parseRecords('{"records":[{"service":"-"}]}')).toEqual([{ service: '-' }])
   })
 })

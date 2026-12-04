@@ -2,6 +2,7 @@ import { Braces, FileSpreadsheet, FileUp, FlaskConical, Play, ShieldAlert } from
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { api, parseRecords, type ModelInfo, type PredictionBatch, type Receipt } from './api'
 import { CsvAnalysis } from './CsvAnalysis'
+import { planCsvBatches } from './csvBatches'
 import demo from './synthetic-records.json'
 import { message, percentage, shortId, State } from './shared'
 
@@ -48,8 +49,8 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
   const [busy, setBusy] = useState<'preview' | 'save' | 'import' | ''>('')
   const [error, setError] = useState('')
   const [predictions, setPredictions] = useState<PredictionBatch>()
-  const [receipt, setReceipt] = useState<Receipt>()
-  const retry = useRef<{ payload: string; key: string } | null>(null)
+  const [receipts, setReceipts] = useState<Receipt[]>([])
+  const retry = useRef<{ payload: string; key: string }[]>([])
   const file = useRef<HTMLInputElement>(null)
   const operation = useRef<AbortController | null>(null)
 
@@ -59,7 +60,7 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
     setText(value)
     setSynthetic(example)
     setPredictions(undefined)
-    setReceipt(undefined)
+    setReceipts([])
     setError('')
   }
 
@@ -98,16 +99,43 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
         throw new Error('Manual JSON must be at most 2 MiB.')
       }
       const records = parseRecords(text)
+      const batches = planCsvBatches({ records, batch_size: 100, upload_id: 'manual' })
       if (action === 'preview') {
-        const result = await api.predict(records, signal)
+        let result: PredictionBatch | undefined
+        for (const { start, end } of batches) {
+          signal.throwIfAborted()
+          const next = await api.predict(records.slice(start, end), signal)
+          if (next.predictions.length !== end - start) throw new Error('The API returned an unexpected prediction count.')
+          if (result && (result.model_version !== next.model_version || result.decision_threshold !== next.decision_threshold)) {
+            throw new Error('The model changed during scoring. Preview the records again.')
+          }
+          if (result) result.predictions.push(...next.predictions)
+          else result = { ...next, predictions: [...next.predictions] }
+        }
         if (!signal.aborted) setPredictions(result)
       } else {
-        const payload = JSON.stringify(records)
-        if (retry.current?.payload !== payload) retry.current = { payload, key: crypto.randomUUID() }
-        const result = await api.analyze(records, retry.current.key, signal)
-        if (!signal.aborted) {
-          setReceipt(result)
-          refresh()
+        let completed = 0
+        try {
+          for (const [index, { start, end }] of batches.entries()) {
+            signal.throwIfAborted()
+            const batch = records.slice(start, end)
+            const payload = JSON.stringify(batch)
+            const previous = retry.current[index]
+            const key = previous?.payload === payload ? previous.key : crypto.randomUUID()
+            retry.current[index] = { payload, key }
+            const result = await api.analyze(batch, key, signal)
+            if (result.record_count !== end - start) throw new Error('The API returned an unexpected saved record count.')
+            completed = end
+            if (!signal.aborted) setReceipts(current => {
+              const updated = [...current]
+              updated[index] = result
+              return updated
+            })
+          }
+        } catch (error) {
+          throw new Error(`Saving stopped at record ${completed + 1}. Earlier batches may already be saved. Retry on this page to reuse unchanged batches. ${message(error)}`)
+        } finally {
+          if (!signal.aborted) refresh()
         }
       }
     })
@@ -115,7 +143,7 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
 
   return <div className="analysis-layout">
     <section className="panel">
-      <div className="panel-heading"><div><h2>Network records</h2><p>Prepared UNSW-NB15 JSON · 1–100 records per batch</p></div><Braces size={23} className="muted" /></div>
+      <div className="panel-heading"><div><h2>Network records</h2><p>Prepared UNSW-NB15 JSON · Up to 2,500 records and 2 MiB</p></div><Braces size={23} className="muted" /></div>
       <div className="analysis-input">
         <div className="input-actions">
           <button className="button secondary" disabled={!!busy} onClick={() => replace(JSON.stringify({ records: demo }, null, 2), true)}><FlaskConical size={17} />Load synthetic example</button>
@@ -135,7 +163,7 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
     <section className="panel">
       <div className="panel-heading"><div><h2>Results</h2><p>{model ? `${model.expected_feature_count} features · ${percentage(model.decision_threshold)} decision threshold` : 'Prediction and persistence results'}</p></div></div>
       {busy && <State kind="loading" title={busy === 'preview' ? 'Scoring records' : busy === 'save' ? 'Saving suspected alerts' : 'Reading JSON file'} />}
-      {!busy && !predictions && !receipt && <State title="No results yet" detail="Preview to score without saving, or analyze to persist suspected alerts." />}
+      {!busy && !predictions && !receipts.length && <State title="No results yet" detail="Preview to score without saving, or analyze to persist suspected alerts." />}
       {predictions && <div className="prediction-list">
         <h3>Prediction preview</h3>
         <p className="muted">Model {predictions.model_version}</p>
@@ -144,10 +172,10 @@ function ManualAnalysis({ model, refresh }: AnalyzeProps) {
           <strong>{percentage(item.attack_probability)}</strong>
         </li>)}</ul>
       </div>}
-      {receipt && <div className="prediction-list">
+      {receipts.map(receipt => <div className="prediction-list" key={receipt.batch_id}>
         <h3>Batch saved</h3><p className="muted">#{shortId(receipt.batch_id)} · {receipt.alert_ids.length} suspected alerts from {receipt.record_count} records</p>
         <div className="input-actions">{receipt.alert_ids.map(id => <a key={id} className="button secondary" href={'#alerts/' + id}>Alert #{shortId(id)}</a>)}</div>
-      </div>}
+      </div>)}
     </section>
   </div>
 }

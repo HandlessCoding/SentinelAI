@@ -33,6 +33,13 @@ class CSVUploadTests(unittest.TestCase):
     def upload(self, body):
         return self.client.post("/csv/preview", content=body, headers=self.headers)
 
+    def test_preview_accepts_larger_upload_without_changing_scoring_batch_size(self):
+        response = self.upload(make_csv([SAMPLE] * 2_500))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["records"]), 2_500)
+        self.assertEqual(response.json()["batch_size"], 100)
+        self.assertEqual(self.upload(make_csv([SAMPLE] * 2_501)).status_code, 413)
+
     def test_preview_rejects_a_record_that_cannot_fit_in_a_json_request(self):
         long_field = "\x01" * 120_000
         body = make_csv([{**SAMPLE, "proto": long_field, "service": long_field, "state": long_field}])

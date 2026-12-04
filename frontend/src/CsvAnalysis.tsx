@@ -183,7 +183,7 @@ export function CsvAnalysis({ refresh }: { refresh: () => void }) {
   return <div className="analysis-layout csv-layout">
     <section className="panel" aria-busy={busy === 'upload' || undefined}>
       <div className="panel-heading">
-        <div><h2>Upload CSV</h2><p>UNSW-NB15 feature records · Up to 2 MiB and 1,000 records</p></div>
+        <div><h2>Upload CSV</h2><p>UNSW-NB15 feature records · Up to 2 MiB and 2,500 records</p></div>
         <FileSpreadsheet size={23} className="muted" />
       </div>
       <div className="analysis-input">

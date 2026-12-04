@@ -63,10 +63,11 @@ credentials are handled by FastAPI.
   local workflow.
 - **Analyze** offers **Manual JSON** and **CSV upload**. Manual JSON accepts
   pasted or imported JSON as either a `records` object or an array containing
-  1–100 prepared UNSW-NB15 records. **Preview predictions** uses `/predict`
+  up to 2,500 prepared UNSW-NB15 records and 2 MiB. Requests are split into
+  batches of at most 100 records. **Preview predictions** uses `/predict`
   for scores without saving. **Analyze and save alerts** uses `/analyze` and
-  shows the backend receipt. Retrying unchanged manual inputs within the page
-  reuses the submission's idempotency key.
+  shows the backend receipts. If saving stops partway through, retry from the
+  same Analyze page. Unchanged batches reuse their original idempotency keys.
 
 To demonstrate, select **Load synthetic example**, preview the three
 records, then save and open one of the returned alert links. Create an
@@ -101,7 +102,7 @@ and [reliability checks](RELIABILITY_TESTING.md).
    review the stored detection.
 
 The upload accepts one comma-separated UTF-8 file with a header, up to
-**2 MiB and 1,000 records**. Column order is flexible. All 42 model features
+**2 MiB and 2,500 records**. Column order is flexible. All 42 model features
 are required. The server ignores optional `id`, `label`, and `attack_cat`
 columns, validates each record using the inference schema, and rejects
 invalid inputs or a record too large to fit in a 2 MiB JSON request.

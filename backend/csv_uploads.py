@@ -25,7 +25,7 @@ from ml.inference import (
 
 router = APIRouter()
 MAX_CSV_BYTES = 2 * 1024 * 1024
-MAX_CSV_RECORDS = 1_000
+MAX_CSV_RECORDS = 2_500
 SIZE_ERROR = "CSV files must be at most 2 MiB."
 
 
