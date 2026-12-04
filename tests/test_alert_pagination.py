@@ -1,0 +1,96 @@
+"""Exercise synthetic alert pagination through the HTTP routes."""
+
+from datetime import UTC, datetime, timedelta
+import unittest
+from uuid import UUID
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from backend.database import get_session
+from backend.investigations import router
+from backend.models import Alert, Base, Incident, PredictionBatch
+
+
+class AlertPaginationTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(
+            self.engine, tables=[PredictionBatch.__table__, Incident.__table__, Alert.__table__]
+        )
+        self.start = datetime(2026, 12, 4, tzinfo=UTC)
+        self.add_batch(100, self.start, (3, 1, 2))
+        self.add_batch(200, self.start - timedelta(seconds=1), (4,))
+
+        def session():
+            with Session(self.engine) as db:
+                yield db
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = session
+        self.client = self.enterContext(TestClient(app))
+
+    def add_batch(self, number, timestamp, ids):
+        with Session(self.engine) as db:
+            batch_id = UUID(int=number)
+            db.add(
+                PredictionBatch(
+                    id=batch_id,
+                    idempotency_key=str(number),
+                    request_sha256="a" * 64,
+                    record_count=len(ids),
+                    model_version="synthetic",
+                    decision_threshold=0.5,
+                    prediction_timestamp=timestamp,
+                )
+            )
+            db.flush()
+            db.add_all(
+                Alert(id=UUID(int=value), batch_id=batch_id, record_index=index, attack_probability=0.9)
+                for index, value in enumerate(ids)
+            )
+            db.commit()
+
+    @staticmethod
+    def ids(alerts):
+        return [UUID(item["id"]).int for item in alerts]
+
+    def test_tied_order_and_concurrent_newer_alert(self):
+        response = self.client.get("/alerts/page", params={"limit": 2})
+        self.assertEqual(response.status_code, 200)
+        page = response.json()
+        self.assertEqual(self.ids(page["alerts"]), [1, 2])
+
+        self.add_batch(300, self.start + timedelta(seconds=1), (5,))
+        tail = self.client.get("/alerts/page", params={"limit": 2, "cursor": page["next_cursor"]})
+        self.assertEqual(tail.status_code, 200)
+        self.assertEqual(self.ids(tail.json()["alerts"]), [3, 4])
+        self.assertIsNone(tail.json()["next_cursor"])
+
+        refreshed = self.client.get("/alerts/page", params={"limit": 2})
+        self.assertEqual(self.ids(refreshed.json()["alerts"]), [5, 1])
+
+    def test_filters_legacy_shape_and_malformed_or_wrong_scope_cursor(self):
+        params = {"limit": 2, "status": "unreviewed", "batch_id": str(UUID(int=100)), "min_probability": 0.8}
+        page = self.client.get("/alerts/page", params=params).json()
+        self.assertEqual(self.ids(page["alerts"]), [1, 2])
+        cursor = page["next_cursor"]
+        legacy = self.client.get("/alerts", params={**params, "offset": 2})
+        self.assertEqual(self.ids(legacy.json()), [3])
+        for update in ({"limit": 3}, {"status": "open"}, {"min_probability": 0.95}, {"cursor": "!"}):
+            with self.subTest(update=update):
+                response = self.client.get("/alerts/page", params={**params, "cursor": cursor, **update})
+                self.assertEqual(response.status_code, 422)
+
+    def test_empty_page_has_no_cursor(self):
+        response = self.client.get("/alerts/page", params={"status": "resolved"})
+        self.assertEqual(response.json(), {"alerts": [], "next_cursor": None})

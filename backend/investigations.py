@@ -1,18 +1,23 @@
 """Store suspected-attack alerts and support analyst investigation workflows."""
 
+import json
+from base64 import b64decode, urlsafe_b64encode
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from backend.batch_processing import predict_records, request_digest
 from backend.database import get_session
 from backend.investigation_schemas import (
+    AlertCursor,
     AlertInfo,
+    AlertPage,
     AlertStatus,
     AnalysisReceipt,
     IncidentCreate,
@@ -122,13 +127,7 @@ def alert_info(row):
     )
 
 
-@router.get("/alerts", response_model=list[AlertInfo])
-def list_alerts(
-    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
-    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
-):
+def filtered_alert_query(status, batch_id, min_probability):
     query = alert_query().order_by(PredictionBatch.prediction_timestamp.desc(), Alert.id)
     if status == "unreviewed":
         query = query.where(Alert.incident_id.is_(None))
@@ -138,7 +137,54 @@ def list_alerts(
         query = query.where(Alert.batch_id == batch_id)
     if min_probability is not None:
         query = query.where(Alert.attack_probability >= min_probability)
+    return query
+
+
+@router.get("/alerts", response_model=list[AlertInfo])
+def list_alerts(
+    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
+    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    query = filtered_alert_query(status, batch_id, min_probability)
     return [alert_info(row) for row in db.execute(query.limit(limit).offset(offset))]
+
+
+@router.get("/alerts/page", response_model=AlertPage)
+def list_alert_page(
+    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
+    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+):
+    query = filtered_alert_query(status, batch_id, min_probability)
+    scope = sha256(json.dumps([status, str(batch_id) if batch_id else None, min_probability, limit]).encode()).hexdigest()
+    if cursor is not None:
+        try:
+            boundary = AlertCursor.model_validate_json(b64decode(cursor, altchars=b"-_", validate=True))
+            if boundary.scope != scope:
+                raise ValueError("cursor scope mismatch")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid cursor for these alert filters.") from None
+        timestamp = PredictionBatch.prediction_timestamp
+        # Descending timestamp, but ascending UUID within a tied timestamp.
+        query = query.where(or_(
+            timestamp < boundary.timestamp,
+            and_(timestamp == boundary.timestamp, Alert.id > boundary.alert_id),
+        ))
+
+    rows = db.execute(query.limit(limit + 1)).all()
+    alerts = [alert_info(row) for row in rows[:limit]]
+    next_cursor = None
+    if len(rows) > limit:
+        last = alerts[-1]
+        timestamp = last.prediction_timestamp
+        marker = AlertCursor(
+            scope=scope, timestamp=timestamp.replace(tzinfo=timestamp.tzinfo or UTC), alert_id=last.id,
+        )
+        next_cursor = urlsafe_b64encode(marker.model_dump_json().encode()).decode()
+    return AlertPage(alerts=alerts, next_cursor=next_cursor)
 
 
 @router.get("/alerts/{alert_id}", response_model=AlertInfo)

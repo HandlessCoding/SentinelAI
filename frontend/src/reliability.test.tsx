@@ -38,8 +38,8 @@ function stubWorkspace(status = 200) {
     if (path === '/api/health') return json({ status: 'ok' })
     if (path === '/api/model/info') return json(model)
     if (path === '/api/predict') return predictions()
-    if (path.startsWith('/api/alerts?')) {
-      return status === 200 ? json([alert]) : json({ detail: 'Database unavailable.' }, status)
+    if (path.startsWith('/api/alerts/page?')) {
+      return status === 200 ? json({ alerts: [alert], next_cursor: null }) : json({ detail: 'Database unavailable.' }, status)
     }
     if (path === '/api/alerts/' + alert.id) return json(alert)
     throw new Error('Unexpected request: ' + path)
@@ -55,7 +55,7 @@ describe('alert pagination', () => {
   const fullPage = Array.from({ length: 100 }, (_, index) => ({ ...alert, id: String(index) }))
 
   it('stops loading identical full pages', async () => {
-    const fetchPage = vi.fn(async () => json(fullPage))
+    const fetchPage = vi.fn(async () => json({ alerts: fullPage, next_cursor: 'second' }))
     vi.stubGlobal('fetch', fetchPage)
     await expect(api.alerts()).rejects.toThrow('Alert pages stopped advancing')
     expect(fetchPage).toHaveBeenCalledTimes(2)
@@ -64,9 +64,9 @@ describe('alert pagination', () => {
   it('keeps loading when the next page overlaps and contains new alerts', async () => {
     const secondPage = Array.from({ length: 100 }, (_, index) => ({ ...alert, id: String(99 + index) }))
     const fetchPage = vi.fn()
-      .mockResolvedValueOnce(json(fullPage))
-      .mockResolvedValueOnce(json(secondPage))
-      .mockResolvedValueOnce(json([{ ...alert, id: '199' }]))
+      .mockResolvedValueOnce(json({ alerts: fullPage, next_cursor: 'second' }))
+      .mockResolvedValueOnce(json({ alerts: secondPage, next_cursor: 'third' }))
+      .mockResolvedValueOnce(json({ alerts: [{ ...alert, id: '199' }], next_cursor: null }))
     vi.stubGlobal('fetch', fetchPage)
     expect(await api.alerts()).toHaveLength(200)
     expect(fetchPage).toHaveBeenCalledTimes(3)

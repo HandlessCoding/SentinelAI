@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from backend.schemas import MAX_BATCH_SIZE
 
@@ -34,6 +34,19 @@ class AlertInfo(BaseModel):
     prediction_timestamp: datetime
     investigation_status: AlertStatus
     incident_id: UUID | None
+
+
+class AlertPage(BaseModel):
+    alerts: list[AlertInfo]
+    next_cursor: str | None
+
+
+class AlertCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: str
+    timestamp: AwareDatetime
+    alert_id: UUID
 
 
 class IncidentCreate(BaseModel):

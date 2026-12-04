@@ -224,13 +224,20 @@ export const api = {
     request<TrafficDetail>('/traffic/flows/' + encodeURIComponent(id), { signal }),
   async alerts(signal?: AbortSignal) {
     const alerts = new Map<string, Alert>()
-    const limit = 100
-    for (let offset = 0; ; offset += limit) {
-      const page = await request<Alert[]>(`/alerts?limit=${limit}&offset=${offset}`, { signal })
+    const seen = new Set<string>()
+    let cursor: string | null = null
+    for (;;) {
+      const query = new URLSearchParams({ limit: '100' })
+      if (cursor !== null) query.set('cursor', cursor)
+      const page = await request<{ alerts: Alert[]; next_cursor: string | null }>('/alerts/page?' + query, { signal })
       const previousCount = alerts.size
-      for (const alert of page) alerts.set(alert.id, alert)
-      if (page.length < limit) return [...alerts.values()]
-      if (alerts.size === previousCount) throw new Error('Alert pages stopped advancing. Refresh to try again.')
+      for (const alert of page.alerts) alerts.set(alert.id, alert)
+      if (page.next_cursor === null) return [...alerts.values()]
+      if (seen.has(page.next_cursor) || alerts.size === previousCount) {
+        throw new Error('Alert pages stopped advancing. Refresh to try again.')
+      }
+      seen.add(page.next_cursor)
+      cursor = page.next_cursor
     }
   },
   alert: (id: string, signal?: AbortSignal) => request<Alert>('/alerts/' + encodeURIComponent(id), { signal }),

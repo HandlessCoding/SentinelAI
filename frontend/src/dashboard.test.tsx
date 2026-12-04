@@ -38,7 +38,7 @@ describe('dashboard', () => {
       }
       if (path === '/api/auth/logout') authenticated = false
       if (path.startsWith('/api/auth/')) return json({ required: true, authenticated })
-      if (path.startsWith('/api/alerts?')) return json([])
+      if (path.startsWith('/api/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     })
     vi.stubGlobal('fetch', fetcher)
@@ -123,7 +123,7 @@ describe('dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
       if (!online) throw new TypeError('Failed to fetch')
-      if (path.includes('/alerts?')) return json([])
+      if (path.includes('/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     }))
     render(<App />)
@@ -249,7 +249,9 @@ describe('dashboard', () => {
     const created = { ...incident, id: 'incident-2', title: 'Newly persisted incident', updated_at: '2026-11-21T13:00:00Z' }
     vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
-      if (path.includes('/alerts?')) return ++alertLoads === 1 ? json([first, second]) : pendingRefresh
+      if (path.includes('/alerts/page?')) {
+        return ++alertLoads === 1 ? json({ alerts: [first, second], next_cursor: null }) : pendingRefresh
+      }
       if (path === '/api/incidents' && options.method === 'POST') return pending
       if (path.endsWith('/incident-1')) return json(incident)
       if (path.endsWith('/incident-2')) return json(created)
@@ -265,20 +267,22 @@ describe('dashboard', () => {
     await waitFor(() => expect(alertLoads).toBe(2))
     expect(window.location.hash).toBe('#notes')
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
-    finishRefresh(json([{ ...first, incident_id: created.id }, second]))
+    finishRefresh(json({ alerts: [{ ...first, incident_id: created.id }, second], next_cursor: null }))
     expect(await screen.findByRole('link', { name: /Newly persisted incident/ })).toBeTruthy()
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
   })
 })
 
 describe('request helpers', () => {
-  it('follows alert page offsets and returns all rows', async () => {
+  it('follows alert cursors and returns all rows', async () => {
     const page = Array.from({ length: 100 }, (_, i) => ({ ...first, id: String(i) }))
-    const fetcher = vi.fn(async (path: string) => json(path.endsWith('offset=0') ? page : [second]))
+    const fetcher = vi.fn(async (path: string) => json(path.includes('cursor=')
+      ? { alerts: [second], next_cursor: null }
+      : { alerts: page, next_cursor: 'next=' }))
     vi.stubGlobal('fetch', fetcher)
     expect(await api.alerts()).toHaveLength(101)
     expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
-      '/api/alerts?limit=100&offset=0', '/api/alerts?limit=100&offset=100',
+      '/api/alerts/page?limit=100', '/api/alerts/page?limit=100&cursor=next%3D',
     ])
   })
 
