@@ -2,11 +2,12 @@ import {
   Activity, FileSearch, LayoutDashboard, Menu, NotebookPen, RefreshCw,
   Network, ScanLine, Server, Shield, ShieldAlert, X,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Analyze } from './Analyze'
 import { Alerts, Overview } from './Alerts'
 import { Investigations } from './Investigations'
 import { api } from './api'
+import { LocalSessionGate } from './LocalSession'
 import { State, useResource } from './shared'
 import { Traffic } from './Traffic'
 
@@ -28,6 +29,13 @@ function readRoute() {
 }
 
 export default function App() {
+  return <LocalSessionGate dashboard={(signOut, busy) => <Dashboard sessionAction={signOut &&
+    <button className="button secondary" disabled={busy} onClick={signOut}>
+      {busy ? 'Signing out…' : 'Sign out'}
+    </button>} />} />
+}
+
+function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   const [{ page, selected, initialAlert }, setRoute] = useState(readRoute)
   const [revision, setRevision] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -153,6 +161,7 @@ export default function App() {
         <div className="page-heading">
           <div><h1>{current.title}</h1><p>{current.detail}</p></div>
           <div className="page-actions">
+            {sessionAction}
             <button className="button secondary" onClick={refresh}><RefreshCw size={17} />Refresh</button>
             {page !== 'analyze' && page !== 'traffic' && <a className="button primary" href="#analyze"><ScanLine size={17} />Analyze records</a>}
           </div>
