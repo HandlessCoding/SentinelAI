@@ -72,6 +72,26 @@ UNSW requires these five academic references for its data. It also asks authors 
 | CNS 2022 corrected CSE-CIC-IDS2018, Liu et al. | Credit the original 2018 release and the [CNS 2022 correction](https://doi.org/10.1109/CNS56114.2022.9947235). Derivative redistribution terms and exact archive revision remain unverified for SentinelAI. | Lineage of the reserved campaign only. Excluded from development. |
 | CIC IoT-DIAD 2024, UNB Canadian Institute for Cybersecurity. | Cite the dataset and [Rabbani et al., IEEE IoT Journal](https://doi.org/10.1109/JIOT.2024.3522863). UNB's general FAQ permits redistribution of its releases with both citations. Exact archive revision and terms for any separately obtained derivative remain unverified. [UNB release](https://www.unb.ca/cic/datasets/iot-diad-2024.html) · [UNB dataset FAQ](https://www.unb.ca/cic/datasets/#faq) | G20 metadata-only screening. Field parity and stable whole-capture identities remain unverified. [G20 candidates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md) |
 
+## IoT-SFC
+
+Abdelwahid Oubaalla and Naif Arab University for Security Sciences released
+IoT-SFC v2 in October 2026 under CC BY 4.0. The study uses the Zenodo record
+23371775 and its `iot_dataset_v7.zip` export. The local archive matched
+the Zenodo MD5 and the SHA-256 from the linked Mendeley version 7 deposit.
+Credit the publisher, link the license, and identify any changes when
+sharing derivatives. [Zenodo release](https://doi.org/10.5281/zenodo.23371775) ·
+[Mendeley version 7](https://doi.org/10.17632/j9xffc2psb.7) ·
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+The April 2025 testbed is separate from TON_IoT. Use the publisher's Zeek
+connection records and preserve backup and sensor boundaries. Reconcile
+each evaluated export group with the corresponding raw Zeek connection
+logs by UID and field values. The full archive can still omit raw UIDs
+from individual groups. Keep unmatched flows and ambiguous publisher
+labels unknown. Report complete-group and matched-subset results
+distinctly. Publisher attack windows provide testbed labels. They do not
+establish production performance.
+
 ## Stratosphere Laboratory and other capture candidates
 
 | Exact release and attribution | Citation and terms | SentinelAI use |
