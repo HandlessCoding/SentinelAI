@@ -130,12 +130,26 @@ export interface TrafficMonitoring {
   more_sources: boolean
 }
 
+export interface LocalSession {
+  required: boolean
+  authenticated: boolean
+}
+
+export const sessionExpired = 'sentinelai:session-expired'
+
+function notifySessionExpiry(response: Response, path: string, signal?: AbortSignal | null) {
+  if (response.status === 401 && !signal?.aborted && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event(sessionExpired))
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const response = await fetch('/api' + path, { ...options, headers })
   const body = await response.json().catch(() => null)
   if (!response.ok) {
+    notifySessionExpiry(response, path, options.signal)
     const detail = body?.detail
     throw new Error(typeof detail === 'string' ? detail : `The API returned HTTP ${response.status}.`)
   }
@@ -143,9 +157,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return body as T
 }
 
+async function requestSession(path: string, options: RequestInit): Promise<LocalSession> {
+  const session = await request<LocalSession>(path, options)
+  if (typeof session.required !== 'boolean' || typeof session.authenticated !== 'boolean') {
+    throw new Error('The API returned an invalid sign-in status.')
+  }
+  return session
+}
+
 export const batchBody = (records: NetworkRecord[]) => JSON.stringify({ records })
 
 export const api = {
+  localSession: (signal?: AbortSignal) => requestSession('/auth/session', { signal }),
+  signIn: (password: string) => requestSession('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  signOut: () => requestSession('/auth/logout', { method: 'POST' }),
   health: (signal?: AbortSignal) => request<{ status: 'ok' }>('/health', { signal }),
   model: (signal?: AbortSignal) => request<ModelInfo>('/model/info', { signal }),
   trafficSummary: (signal?: AbortSignal) => request<TrafficSummary>('/traffic/summary', { signal }),

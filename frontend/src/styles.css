@@ -60,6 +60,7 @@ button svg, a svg { flex: none; }
 .sidebar-footer strong, .sidebar-footer small { display: block; }
 .sidebar-footer strong { font-size: .82rem; }
 .sidebar-footer small { max-width: 140px; padding-top: 3px; overflow-wrap: anywhere; font-size: .75rem; }
+.session-screen { width: min(420px, calc(100% - 32px)); margin: 12vh auto 0; }
 
 .workspace { margin-left: var(--sidebar); }
 .topbar { min-height: 66px; padding: 0 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #0e1622d9; border-bottom: 1px solid var(--line); font-size: .88rem; }

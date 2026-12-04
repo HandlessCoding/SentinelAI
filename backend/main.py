@@ -13,6 +13,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.csv_uploads import router as csv_router
 from backend.database import DatabaseConfigurationError
 from backend.investigations import router as investigation_router
+from backend.local_auth import LocalAuthMiddleware, configured_auth
+from backend.local_auth import router as auth_router
 from backend.routes import router
 from backend.schemas import MAX_BATCH_SIZE
 from backend.traffic import router as traffic_router
@@ -38,6 +40,8 @@ def create_app(model_loader=load_local_model):
         version="0.1.0",
         lifespan=lifespan,
     )
+    app.state.local_auth = configured_auth()
+    app.add_middleware(LocalAuthMiddleware)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"], www_redirect=False
     )
@@ -61,6 +65,7 @@ def create_app(model_loader=load_local_model):
         logger.error("Database request failed (%s)", type(error).__name__)
         return JSONResponse(status_code=503, content={"detail": "Database unavailable."})
 
+    app.include_router(auth_router)
     app.include_router(router)
     app.include_router(investigation_router)
     app.include_router(csv_router)

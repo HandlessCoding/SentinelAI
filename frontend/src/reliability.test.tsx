@@ -34,6 +34,7 @@ function navigate(hash: string) {
 
 function stubWorkspace(status = 200) {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/auth/session') return json({ required: false, authenticated: false })
     if (path === '/api/health') return json({ status: 'ok' })
     if (path === '/api/model/info') return json(model)
     if (path === '/api/predict') return predictions()

@@ -32,6 +32,7 @@ afterEach(() => {
 it('shows real API counts, filters flow pages, and separates findings from reviewed labels', async () => {
   window.location.hash = '#traffic'
   const fetcher = vi.fn(async (path: string) => {
+    if (path === '/api/auth/session') return json({ required: false, authenticated: false })
     if (path === '/api/health') return json({ status: 'ok' })
     if (path === '/api/model/info') return json({ model_version: 'fixture-model' })
     if (path === '/api/traffic/summary') return json({ total_flows: 1, finding_count: 1, protocols: [{ protocol: 'tcp', count: 1 }] })
@@ -69,6 +70,7 @@ it('offers a retry for the traffic query and guides the analyst through an empty
   let ready = false
   window.location.hash = '#traffic'
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/auth/session') return json({ required: false, authenticated: false })
     if (path === '/api/traffic/summary') return json({ total_flows: 0, finding_count: 0, protocols: [] })
     if (path === '/api/traffic/monitoring') return json(emptyMonitoring)
     if (path.startsWith('/api/traffic/flows?')) {
@@ -89,6 +91,7 @@ it('polls incoming records and presents replay health and filters', async () => 
   const recorded = { ...flow, source: 'recorded_replay', ingested_at: '2026-01-01T00:01:00Z' }
   let appended = false
   const fetcher = vi.fn(async (path: string) => {
+    if (path === '/api/auth/session') return json({ required: false, authenticated: false })
     if (path === '/api/traffic/summary') return json({ total_flows: Number(appended), finding_count: 0, protocols: [] })
     if (path === '/api/traffic/monitoring') return json(appended ? {
       recent_flows: 1, recent_findings: 0, protocols: [{ protocol: 'tcp', count: 1 }], more_sources: false,
@@ -120,6 +123,7 @@ it('polls incoming records and presents replay health and filters', async () => 
 it('opens later pages with a cursor and returns to the same first page until browsing resumes live', async () => {
   window.location.hash = '#traffic'
   const fetcher = vi.fn(async (path: string) => {
+    if (path === '/api/auth/session') return json({ required: false, authenticated: false })
     if (path === '/api/traffic/monitoring') return json(emptyMonitoring)
     if (path === '/api/traffic/summary') return json({ total_flows: 2, finding_count: 1, protocols: [] })
     if (path.startsWith('/api/traffic/flows?')) {
