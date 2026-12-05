@@ -32,6 +32,38 @@ afterEach(() => {
 })
 
 describe('dashboard', () => {
+  it('keeps alert workflows available during a frontend-first rollout', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path === '/api/overview' || path.startsWith('/api/overview?')) return json({ detail: 'Not Found' }, 404)
+      if (path.startsWith('/api/alerts/page?')) {
+        return json({ detail: 'Invalid request fields or parameters.' }, 422)
+      }
+      if (path === '/api/alerts?limit=100&offset=0') return json([first, second])
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const signal = new AbortController().signal
+    expect(await api.overview(signal)).toMatchObject({
+      total_alerts: 2, unreviewed_alerts: 1, active_incidents: 1, recent_alerts: [first, second],
+    })
+    expect(await api.alertPage('q=other-batch', null, signal)).toEqual({ alerts: [second], next_cursor: null })
+    expect(await api.alerts(signal)).toEqual([first, second])
+    const callCount = fetcher.mock.calls.length
+    await expect(api.alertPage('', 'invalid-cursor', signal)).rejects.toMatchObject({ status: 422 })
+    expect(fetcher).toHaveBeenCalledTimes(callCount + 1)
+  })
+
+  it('preserves validation errors from the current API', async () => {
+    const fetcher = vi.fn(async (path: string) => path === '/api/overview'
+      ? json(emptyOverview)
+      : json({ detail: 'Invalid request fields or parameters.' }, 422))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(api.alertPage('min_probability=bad', null)).rejects.toMatchObject({ status: 422 })
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      '/api/alerts/page?min_probability=bad', '/api/overview',
+    ])
+  })
+
   it('loads protected views only after sign-in and removes them after sign-out', async () => {
     let authenticated = false
     const fetcher = vi.fn(async (path: string, options?: RequestInit) => {

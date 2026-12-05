@@ -154,7 +154,7 @@ function notifySessionExpiry(response: Response, path: string, signal?: AbortSig
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly detail?: unknown) {
     super(message)
   }
 }
@@ -167,7 +167,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     notifySessionExpiry(response, path, options.signal)
     const detail = body?.detail
-    throw new ApiError(response.status, typeof detail === 'string' ? detail : `The API returned HTTP ${response.status}.`)
+    throw new ApiError(response.status, typeof detail === 'string' ? detail : `The API returned HTTP ${response.status}.`, detail)
   }
   if (body === null) throw new Error('The API returned an unreadable response.')
   return body as T
@@ -205,6 +205,61 @@ export interface UploadChunkResult {
 
 const uploadPath = (id: string) => '/upload-jobs/' + encodeURIComponent(id)
 
+async function alertPageUnavailable(error: unknown, signal?: AbortSignal) {
+  if (!(error instanceof ApiError)) return false
+  if (error.status === 404) return true
+  // Older APIs match /alerts/page to /alerts/{alert_id} and reject the UUID.
+  if (error.status !== 422 || error.detail !== 'Invalid request fields or parameters.') return false
+  try {
+    await request<OverviewSummary>('/overview', { signal })
+    return false
+  } catch (probe) {
+    if (probe instanceof ApiError && probe.status === 404) return true
+    throw probe
+  }
+}
+
+async function legacyAlerts(signal?: AbortSignal) {
+  const alerts = new Map<string, Alert>()
+  for (let offset = 0; ; offset += 100) {
+    const rows = await request<Alert[]>(`/alerts?limit=100&offset=${offset}`, { signal })
+    const previous = alerts.size
+    for (const alert of rows) alerts.set(alert.id, alert)
+    if (rows.length < 100) return [...alerts.values()]
+    if (alerts.size === previous) throw new Error('Alert pages stopped advancing. Refresh to try again.')
+  }
+}
+
+function legacyAlertFilter(alert: Alert, query: URLSearchParams) {
+  const status = query.get('status')
+  const batch = query.get('batch_id')
+  const minimum = query.get('min_probability')
+  const search = (query.get('q') ?? '').trim().toLowerCase()
+  return (!status || alert.investigation_status === status) &&
+    (!batch || alert.batch_id === batch) &&
+    (minimum === null || alert.attack_probability >= Number(minimum)) &&
+    [alert.id, alert.batch_id, alert.model_version, 'suspected attack', alert.investigation_status]
+      .some(term => term.toLowerCase().includes(search))
+}
+
+function legacyOverview(alerts: Alert[], bounds: Date[]): OverviewSummary {
+  const trend = bounds.slice(0, -1).map((start, index) => ({
+    start: start.toISOString(),
+    count: alerts.filter(alert => {
+      const timestamp = new Date(alert.prediction_timestamp)
+      return start <= timestamp && timestamp < bounds[index + 1]
+    }).length,
+  }))
+  return {
+    total_alerts: alerts.length,
+    unreviewed_alerts: alerts.filter(alert => alert.investigation_status === 'unreviewed').length,
+    active_incidents: incidentIds(alerts.filter(alert => alert.investigation_status !== 'resolved')).length,
+    resolved_incidents: incidentIds(alerts.filter(alert => alert.investigation_status === 'resolved')).length,
+    trend,
+    recent_alerts: alerts.slice(0, 5),
+  }
+}
+
 export const api = {
   localSession: (signal?: AbortSignal) => requestSession('/auth/session', { signal }),
   signIn: (password: string) => requestSession('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
@@ -231,28 +286,35 @@ export const api = {
     request<{ flows: TrafficFlow[]; page_cursor: string; next_cursor: string | null }>('/traffic/flows?' + query, { signal }),
   trafficFlow: (id: string, signal?: AbortSignal) =>
     request<TrafficDetail>('/traffic/flows/' + encodeURIComponent(id), { signal }),
-  overview: (signal: AbortSignal) => {
+  async overview(signal: AbortSignal) {
     const now = new Date()
-    const query = new URLSearchParams()
-    for (let index = -6; index <= 1; index++) {
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index)
-      query.append('day_start', midnight.toISOString())
+    const bounds = Array.from({ length: 8 }, (_, index) =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + index - 6))
+    const query = new URLSearchParams(bounds.map(day => ['day_start', day.toISOString()]))
+    try {
+      return await request<OverviewSummary>('/overview?' + query, { signal })
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error
+      return legacyOverview(await legacyAlerts(signal), bounds)
     }
-    return request<OverviewSummary>('/overview?' + query, { signal })
   },
-  alertPage: (filters: string, cursor: string | null, signal: AbortSignal) => {
+  async alertPage(filters: string, cursor: string | null, signal?: AbortSignal) {
     const query = new URLSearchParams(filters)
     if (cursor !== null) query.set('cursor', cursor)
-    return request<{ alerts: Alert[]; next_cursor: string | null }>('/alerts/page?' + query, { signal })
+    try {
+      return await request<{ alerts: Alert[]; next_cursor: string | null }>('/alerts/page?' + query, { signal })
+    } catch (error) {
+      if (cursor !== null || !await alertPageUnavailable(error, signal)) throw error
+      const alerts = await legacyAlerts(signal)
+      return { alerts: alerts.filter(alert => legacyAlertFilter(alert, query)), next_cursor: null }
+    }
   },
   async alerts(signal?: AbortSignal) {
     const alerts = new Map<string, Alert>()
     const seen = new Set<string>()
     let cursor: string | null = null
     for (;;) {
-      const query = new URLSearchParams({ limit: '100' })
-      if (cursor !== null) query.set('cursor', cursor)
-      const page = await request<{ alerts: Alert[]; next_cursor: string | null }>('/alerts/page?' + query, { signal })
+      const page = await api.alertPage('limit=100', cursor, signal)
       const previousCount = alerts.size
       for (const alert of page.alerts) alerts.set(alert.id, alert)
       if (page.next_cursor === null) return [...alerts.values()]
