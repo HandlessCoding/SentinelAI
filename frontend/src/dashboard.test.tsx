@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { Analyze } from './Analyze'
@@ -20,6 +20,9 @@ const incident: Incident = {
   created_at: '2026-11-21T12:00:00Z', updated_at: '2026-11-21T12:00:00Z',
   alert_ids: [second.id], notes: [],
 }
+const emptyOverview = { total_alerts: 0, unreviewed_alerts: 0, active_incidents: 0, resolved_incidents: 0,
+  trend: Array.from({ length: 7 }, (_, i) => ({ start: new Date(Date.UTC(2026, 11, i + 1, 12)).toISOString(), count: 0 })),
+  recent_alerts: [] }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 
 beforeEach(() => { window.location.hash = '#overview' })
@@ -29,6 +32,38 @@ afterEach(() => {
 })
 
 describe('dashboard', () => {
+  it('keeps alert workflows available during a frontend-first rollout', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path === '/api/overview' || path.startsWith('/api/overview?')) return json({ detail: 'Not Found' }, 404)
+      if (path.startsWith('/api/alerts/page?')) {
+        return json({ detail: 'Invalid request fields or parameters.' }, 422)
+      }
+      if (path === '/api/alerts?limit=100&offset=0') return json([first, second])
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const signal = new AbortController().signal
+    expect(await api.overview(signal)).toMatchObject({
+      total_alerts: 2, unreviewed_alerts: 1, active_incidents: 1, recent_alerts: [first, second],
+    })
+    expect(await api.alertPage('q=other-batch', null, signal)).toEqual({ alerts: [second], next_cursor: null })
+    expect(await api.alerts(signal)).toEqual([first, second])
+    const callCount = fetcher.mock.calls.length
+    await expect(api.alertPage('', 'invalid-cursor', signal)).rejects.toMatchObject({ status: 422 })
+    expect(fetcher).toHaveBeenCalledTimes(callCount + 1)
+  })
+
+  it('preserves validation errors from the current API', async () => {
+    const fetcher = vi.fn(async (path: string) => path === '/api/overview'
+      ? json(emptyOverview)
+      : json({ detail: 'Invalid request fields or parameters.' }, 422))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(api.alertPage('min_probability=bad', null)).rejects.toMatchObject({ status: 422 })
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      '/api/alerts/page?min_probability=bad', '/api/overview',
+    ])
+  })
+
   it('loads protected views only after sign-in and removes them after sign-out', async () => {
     let authenticated = false
     const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
@@ -38,7 +73,8 @@ describe('dashboard', () => {
       }
       if (path === '/api/auth/logout') authenticated = false
       if (path.startsWith('/api/auth/')) return json({ required: true, authenticated })
-      if (path.startsWith('/api/alerts?')) return json([])
+      if (path.startsWith('/api/overview?')) return json(emptyOverview)
+      if (path.startsWith('/api/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     })
     vi.stubGlobal('fetch', fetcher)
@@ -96,26 +132,86 @@ describe('dashboard', () => {
     }
   })
 
-  it('computes real alert totals and deduplicates linked investigations', () => {
-    render(<Overview alerts={[first, second, { ...second, id: 'third' }]} />)
+  it('shows the server summary without requesting alert pages', async () => {
+    const summary = { ...emptyOverview, total_alerts: 3, unreviewed_alerts: 1,
+      active_incidents: 1, recent_alerts: [first, second] }
+    const fetcher = vi.fn(async (path: string) => {
+      if (path === '/api/auth/session') return json({ required: false, authenticated: false })
+      if (path.startsWith('/api/overview?')) return json(summary)
+      return json({ status: 'ok', model_version: 'model-1' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<App />)
+    await screen.findByText('Total alerts')
+    const calls = fetcher.mock.calls.map(([path]) => path)
+    expect(calls.filter(path => path.startsWith('/api/overview?'))).toHaveLength(1)
+    expect(calls.some(path => path.startsWith('/api/alerts'))).toBe(false)
+    const query = new URL(calls.find(path => path.startsWith('/api/overview?'))!, 'http://localhost').searchParams
+    expect(query.getAll('day_start')).toHaveLength(8)
     expect(within(screen.getByText('Total alerts').closest('article')!).getByText('3')).toBeTruthy()
     expect(within(screen.getByText('Active incidents').closest('article')!).getByText('1')).toBeTruthy()
     expect(screen.getByRole('img', { name: '2 linked alerts and 1 unreviewed alerts' })).toBeTruthy()
   })
 
   it('shows an explicit empty state for an empty store', () => {
-    render(<Overview alerts={[]} />)
+    render(<Overview summary={emptyOverview} />)
     expect(screen.getByText('No alerts to show')).toBeTruthy()
   })
 
-  it('filters alerts by status and searches the batch ID', () => {
-    render(<Alerts alerts={[first, second]} revision={0} />)
-    expect(screen.getByText('2 of 2 alerts')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Search alerts'), { target: { value: 'batch-found' } })
+  it('loads only the first alert page, retries a later page, and starts fresh when filters change', async () => {
+    let failOnce = true
+    const fetcher = vi.fn(async (path: string) => {
+      const query = new URL(path, 'http://localhost').searchParams
+      if (query.has('status')) return json({ alerts: [], next_cursor: null })
+      if (query.has('q')) return json({ alerts: [first], next_cursor: null })
+      if (query.has('cursor')) {
+        if (failOnce) {
+          failOnce = false
+          return json({ detail: 'Database unavailable.' }, 503)
+        }
+        return json({ alerts: [second], next_cursor: null })
+      }
+      return json({ alerts: [first], next_cursor: 'second' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<Alerts revision={0} />)
+    expect(await screen.findByText('#A0000001')).toBeTruthy()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('Could not load more alerts')).toBeTruthy()
     expect(screen.getByText('#A0000001')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('#A0000002')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Search alerts'), { target: { value: 'batch-found' } })
+    expect(await screen.findByText('1 alert loaded')).toBeTruthy()
     expect(screen.queryByText('#A0000002')).toBeNull()
     fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'open' } })
-    expect(screen.getByText('0 of 2 alerts')).toBeTruthy()
+    expect(await screen.findByText('No alerts to show')).toBeTruthy()
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/alerts/page?limit=50&q=batch-found&status=open')
+  })
+
+  it('ignores a late alert page after changing filters', async () => {
+    let finish = (_response: Response) => {}
+    let previous: AbortSignal | null | undefined
+    const deferred = new Promise<Response>(resolve => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
+      const params = new URL(path, 'http://localhost').searchParams
+      if (params.has('cursor')) {
+        previous = options.signal
+        return deferred
+      }
+      if (params.has('status')) return json({ alerts: [first], next_cursor: null })
+      return json({ alerts: [first], next_cursor: 'next' })
+    }))
+    render(<Alerts revision={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'unreviewed' } })
+    expect(previous?.aborted).toBe(true)
+    expect(await screen.findByText('#A0000001')).toBeTruthy()
+    await act(async () => finish(json({ alerts: [second], next_cursor: null })))
+    expect(screen.queryByText('#A0000002')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 
   it('shows an API failure and recovers on retry', async () => {
@@ -123,7 +219,8 @@ describe('dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
       if (!online) throw new TypeError('Failed to fetch')
-      if (path.includes('/alerts?')) return json([])
+      if (path.startsWith('/api/overview?')) return json(emptyOverview)
+      if (path.includes('/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     }))
     render(<App />)
@@ -249,7 +346,9 @@ describe('dashboard', () => {
     const created = { ...incident, id: 'incident-2', title: 'Newly persisted incident', updated_at: '2026-11-21T13:00:00Z' }
     vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
-      if (path.includes('/alerts?')) return ++alertLoads === 1 ? json([first, second]) : pendingRefresh
+      if (path.includes('/alerts/page?')) {
+        return ++alertLoads === 1 ? json({ alerts: [first, second], next_cursor: null }) : pendingRefresh
+      }
       if (path === '/api/incidents' && options.method === 'POST') return pending
       if (path.endsWith('/incident-1')) return json(incident)
       if (path.endsWith('/incident-2')) return json(created)
@@ -265,20 +364,22 @@ describe('dashboard', () => {
     await waitFor(() => expect(alertLoads).toBe(2))
     expect(window.location.hash).toBe('#notes')
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
-    finishRefresh(json([{ ...first, incident_id: created.id }, second]))
+    finishRefresh(json({ alerts: [{ ...first, incident_id: created.id }, second], next_cursor: null }))
     expect(await screen.findByRole('link', { name: /Newly persisted incident/ })).toBeTruthy()
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
   })
 })
 
 describe('request helpers', () => {
-  it('follows alert page offsets and returns all rows', async () => {
+  it('follows alert cursors and returns all rows', async () => {
     const page = Array.from({ length: 100 }, (_, i) => ({ ...first, id: String(i) }))
-    const fetcher = vi.fn(async (path: string) => json(path.endsWith('offset=0') ? page : [second]))
+    const fetcher = vi.fn(async (path: string) => json(path.includes('cursor=')
+      ? { alerts: [second], next_cursor: null }
+      : { alerts: page, next_cursor: 'next=' }))
     vi.stubGlobal('fetch', fetcher)
     expect(await api.alerts()).toHaveLength(101)
     expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
-      '/api/alerts?limit=100&offset=0', '/api/alerts?limit=100&offset=100',
+      '/api/alerts/page?limit=100', '/api/alerts/page?limit=100&cursor=next%3D',
     ])
   })
 

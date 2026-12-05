@@ -1,18 +1,25 @@
 """Store suspected-attack alerts and support analyst investigation workflows."""
 
-from datetime import UTC, datetime
+import json
+from base64 import b64decode, urlsafe_b64encode
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import select
+from pydantic import AwareDatetime
+from sqlalchemy import String, and_, case, cast, distinct, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from backend.batch_processing import predict_records, request_digest
 from backend.database import get_session
 from backend.investigation_schemas import (
+    AlertCursor,
+    AlertDay,
     AlertInfo,
+    AlertPage,
     AlertStatus,
     AnalysisReceipt,
     IncidentCreate,
@@ -20,6 +27,7 @@ from backend.investigation_schemas import (
     IncidentUpdate,
     NoteCreate,
     NoteInfo,
+    OverviewSummary,
 )
 from backend.models import Alert, AnalystNote, Incident, PredictionBatch
 from backend.request_limits import JSONRequestRoute
@@ -122,13 +130,75 @@ def alert_info(row):
     )
 
 
-@router.get("/alerts", response_model=list[AlertInfo])
-def list_alerts(
-    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
-    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+def overview_boundaries(day_start):
+    if day_start is None:
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        return [today + timedelta(days=i) for i in range(-6, 2)]
+    try:
+        bounds = [day.astimezone(UTC) for day in day_start]
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Invalid day boundary.") from None
+    for start, end in zip(bounds[:-1], bounds[1:], strict=True):
+        if not timedelta(hours=20) <= end - start <= timedelta(hours=28):
+            raise HTTPException(status_code=422, detail="Supply eight consecutive day boundaries.")
+    return bounds
+
+
+def overview_query(bounds):
+    timestamp = PredictionBatch.prediction_timestamp
+    totals = (
+        select(
+            func.count().label("total_alerts"),
+            func.count().filter(Alert.incident_id.is_(None)).label("unreviewed_alerts"),
+            func.count(distinct(case((Incident.status.in_(("open", "investigating")), Incident.id)))).label(
+                "active_incidents"
+            ),
+            func.count(distinct(case((Incident.status == "resolved", Incident.id)))).label("resolved_incidents"),
+        )
+        .select_from(Alert)
+        .outerjoin(Incident, Alert.incident_id == Incident.id)
+        .cte()
+    )
+    buckets = [
+        func.count().filter(and_(timestamp >= start, timestamp < end)).label(f"day_{index}")
+        for index, (start, end) in enumerate(zip(bounds[:-1], bounds[1:], strict=True))
+    ]
+    trend = (
+        select(*buckets)
+        .select_from(Alert)
+        .join(PredictionBatch, Alert.batch_id == PredictionBatch.id)
+        .where(timestamp >= bounds[0], timestamp < bounds[-1])
+        .cte()
+    )
+    recent = alert_query().order_by(timestamp.desc(), Alert.id).limit(5).cte()
+    recent_alert = aliased(Alert, recent)
+    # One statement keeps aggregates and the recent sample on the same database snapshot.
+    return (
+        select(*totals.c, *trend.c, recent_alert, recent.c.model_version, recent.c.prediction_timestamp, recent.c.status)
+        .select_from(totals.join(trend, true()).outerjoin(recent, true()))
+        .order_by(recent.c.prediction_timestamp.desc(), recent_alert.id)
+    )
+
+
+@router.get("/overview", response_model=OverviewSummary)
+def get_overview(
+    db: Database,
+    day_start: Annotated[list[AwareDatetime] | None, Query(min_length=8, max_length=8)] = None,
 ):
+    bounds = overview_boundaries(day_start)
+    rows = db.execute(overview_query(bounds)).all()
+    metrics = rows[0]._mapping
+    return OverviewSummary(
+        total_alerts=metrics["total_alerts"],
+        unreviewed_alerts=metrics["unreviewed_alerts"],
+        active_incidents=metrics["active_incidents"],
+        resolved_incidents=metrics["resolved_incidents"],
+        trend=[AlertDay(start=start, count=metrics[f"day_{index}"]) for index, start in enumerate(bounds[:-1])],
+        recent_alerts=[alert_info(row[-4:]) for row in rows if row[-4] is not None],
+    )
+
+
+def filtered_alert_query(status, batch_id, min_probability):
     query = alert_query().order_by(PredictionBatch.prediction_timestamp.desc(), Alert.id)
     if status == "unreviewed":
         query = query.where(Alert.incident_id.is_(None))
@@ -138,7 +208,78 @@ def list_alerts(
         query = query.where(Alert.batch_id == batch_id)
     if min_probability is not None:
         query = query.where(Alert.attack_probability >= min_probability)
+    return query
+
+
+@router.get("/alerts", response_model=list[AlertInfo])
+def list_alerts(
+    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
+    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    query = filtered_alert_query(status, batch_id, min_probability)
     return [alert_info(row) for row in db.execute(query.limit(limit).offset(offset))]
+
+
+def search_alerts(query, search):
+    if not search:
+        return query
+    fields = (
+        cast(Alert.id, String).icontains(search, autoescape=True),
+        cast(Alert.batch_id, String).icontains(search, autoescape=True),
+        PredictionBatch.model_version.icontains(search, autoescape=True),
+    )
+    matches = [
+        predicate for label, predicate in (
+            ("unreviewed", Alert.incident_id.is_(None)), ("open", Incident.status == "open"),
+            ("investigating", Incident.status == "investigating"), ("resolved", Incident.status == "resolved"),
+        ) if search in label
+    ]
+    return query if search in "suspected attack" else query.where(or_(*fields, *matches))
+
+
+@router.get("/alerts/page", response_model=AlertPage)
+def list_alert_page(
+    db: Database, status: AlertStatus | None = None, batch_id: UUID | None = None,
+    min_probability: Annotated[float | None, Query(ge=0, le=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    q: Annotated[str | None, Query(max_length=160)] = None,
+):
+    search = (q or "").strip().lower()
+    if chr(0) in search:
+        raise HTTPException(status_code=422, detail="Invalid alert search text.")
+    query = search_alerts(filtered_alert_query(status, batch_id, min_probability), search)
+    scope_fields = [status, str(batch_id) if batch_id else None, min_probability, limit]
+    if search:
+        scope_fields.append(search)
+    scope = sha256(json.dumps(scope_fields).encode()).hexdigest()
+    if cursor is not None:
+        try:
+            boundary = AlertCursor.model_validate_json(b64decode(cursor, altchars=b"-_", validate=True))
+            if boundary.scope != scope:
+                raise ValueError("cursor scope mismatch")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid cursor for these alert filters.") from None
+        timestamp = PredictionBatch.prediction_timestamp
+        # Descending timestamp, but ascending UUID within a tied timestamp.
+        query = query.where(or_(
+            timestamp < boundary.timestamp,
+            and_(timestamp == boundary.timestamp, Alert.id > boundary.alert_id),
+        ))
+
+    rows = db.execute(query.limit(limit + 1)).all()
+    alerts = [alert_info(row) for row in rows[:limit]]
+    next_cursor = None
+    if len(rows) > limit:
+        last = alerts[-1]
+        timestamp = last.prediction_timestamp
+        marker = AlertCursor(
+            scope=scope, timestamp=timestamp.replace(tzinfo=timestamp.tzinfo or UTC), alert_id=last.id,
+        )
+        next_cursor = urlsafe_b64encode(marker.model_dump_json().encode()).decode()
+    return AlertPage(alerts=alerts, next_cursor=next_cursor)
 
 
 @router.get("/alerts/{alert_id}", response_model=AlertInfo)
