@@ -1,6 +1,9 @@
 """Exercise synthetic alert pagination through the HTTP routes."""
 
+from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import json
 import unittest
 from uuid import UUID
 
@@ -90,6 +93,22 @@ class AlertPaginationTests(unittest.TestCase):
             with self.subTest(update=update):
                 response = self.client.get("/alerts/page", params={**params, "cursor": cursor, **update})
                 self.assertEqual(response.status_code, 422)
+
+    def test_cursor_from_before_search_support_survives_blank_search(self):
+        scope = sha256(json.dumps([None, None, None, 2]).encode()).hexdigest()
+        payload = {"scope": scope, "timestamp": self.start.isoformat(), "alert_id": str(UUID(int=2))}
+        cursor = urlsafe_b64encode(json.dumps(payload).encode()).decode()
+        for search in (None, "  ", "synthetic"):
+            with self.subTest(search=search):
+                params = {"limit": 2, "cursor": cursor}
+                if search is not None:
+                    params["q"] = search
+                response = self.client.get("/alerts/page", params=params)
+                if search == "synthetic":
+                    self.assertEqual(response.status_code, 422)
+                else:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(self.ids(response.json()["alerts"]), [3, 4])
 
     def test_search_is_case_insensitive_literal_and_cursor_scoped(self):
         page = self.client.get("/alerts/page", params={"q": "SYNTHETIC", "limit": 1}).json()

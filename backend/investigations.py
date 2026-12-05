@@ -251,7 +251,9 @@ def list_alert_page(
     if chr(0) in search:
         raise HTTPException(status_code=422, detail="Invalid alert search text.")
     query = search_alerts(filtered_alert_query(status, batch_id, min_probability), search)
-    scope_fields = [status, str(batch_id) if batch_id else None, min_probability, limit, search]
+    scope_fields = [status, str(batch_id) if batch_id else None, min_probability, limit]
+    if search:
+        scope_fields.append(search)
     scope = sha256(json.dumps(scope_fields).encode()).hexdigest()
     if cursor is not None:
         try:
