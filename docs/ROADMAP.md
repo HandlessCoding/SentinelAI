@@ -14,7 +14,8 @@
   [Research archive](research/README.md) · [Collection results](research/lab/LEVEL_2_G27_BENIGN_COLLECTION.md)
 - G30 added offline Zeek import. G36 added continuous ingestion, checkpoint
   recovery, and source health in Network Traffic. Recorded replay verified
-  this path. The isolated live pilot is planned. [G36 replay verification](LAB_GUIDE.md#g36-continuous-replay-verification)
+  this path. The later isolated benign pilot is documented below.
+  [G36 replay verification](LAB_GUIDE.md#g36-continuous-replay-verification)
 
 - Overview reads alert totals, distinct linked incidents, the seven-day
   trend, and recent alerts through one summary request. The alert queue uses
@@ -50,6 +51,21 @@ duplicate replay. The offline sensor-to-dashboard handoff also passed with
 those nine flows. G37 is at the human review checkpoint for the local changes.
 [Pilot attempt evidence](G37_OFFLINE_PROVISIONING.md#replacement-pair-pilot-verification)
 [Regression workflow](RELIABILITY_TESTING.md) · [Sensor pilot gates](adr/0002-g37-sensor-local-postgresql.md)
+
+**Backlog-aware Python pacing is merged and verified offline.**
+[PR #27](https://github.com/HandlessCoding/SentinelAI/pull/27) shortens the pause
+only after committed progress on a ready connected-sensor source with unread
+bytes. Idle pacing, recorded replay, checkpoint semantics, and the database
+schema are unchanged. On December 5, 2026, one matched synthetic comparison on
+Ubuntu 24.04.5 with disposable PostgreSQL 16.15 reduced the 25,000-line burst
+drain time from 81.067 s to 60.966 s (33.0% higher committed throughput). Both
+arms matched all 25,297 expected committed flows across the steady and burst
+phases, with no duplicates. At 200 input lines/s, observed p95 commit latency
+was 1.030 s before and 1.092 s after. Of 38 local regression checks, 36 passed
+and two authorized-recording checks were skipped. This verifies the merged
+worker for one offline synthetic workload, not live detection, production
+capacity, or readiness to deploy. The production worker was not rolled out.
+[Worker pacing and verification](RELIABILITY_TESTING.md#continuous-worker-batch-pacing)
 
 ## Deferred research
 
@@ -110,23 +126,25 @@ within-dataset development and leave live flow validation pending.
 
 Further Level 2 work depends on enough independently reviewed benign and
 positive captures, frozen device/session cohorts, and the prespecified
-coverage requirements. Multiclass detection, additional datasets,
-Rust ingestion, and network-log integration remain planned. Check feature
-parity before transferring a model between exporters or integrating it into
-the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
+coverage requirements. Multiclass detection and additional dataset validation
+remain blocked on suitable evidence. Broader network-log integration remains
+planned. Check feature parity before transferring a model between exporters
+or integrating it into the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
 
 ### Next development milestones
 
 1. Verify and review alert explanation summaries for newly scored alerts.
    Existing alerts are not backfilled; scores and thresholds stay unchanged.
    [Design decision](adr/0003-persist-alert-explanation-summaries.md)
-2. Evaluate the [offline Rust Zeek parser](RUST_ZEEK_PARSER.md). Its
-   synthetic CLI comparison does not change Python ingestion. A later
-   approved lab adapter must preserve checkpoint, deduplication and
-   recovery behavior before any runtime replacement is considered.
-3. Advance multiclass detection when candidate labels, class support, and
-   independent evaluation splits are verified. Keep the binary detector and
-   its frozen evaluation separate.
+2. Keep the [Rust Zeek parser](RUST_ZEEK_PARSER.md) offline-only. The standalone
+   synthetic parser benchmark does not measure end-to-end ingestion. A separate
+   synthetic Python pipeline diagnostic estimated only about 4.4% throughput
+   headroom from removing all measured row preparation, below the 20% target
+   for a lab adapter. No adapter was built. Revisit only if a representative
+   workload shows parsing is a bottleneck.
+3. Resume multiclass work only after verifying independently labeled flow data,
+   sufficient class support, and independent evaluation splits. Keep the binary
+   detector and its frozen evaluation separate.
 
 Each milestone still follows the approval stages in [AGENTS.md](../AGENTS.md).
 
