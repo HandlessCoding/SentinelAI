@@ -110,16 +110,16 @@ within-dataset development and leave live flow validation pending.
 
 Further Level 2 work depends on enough independently reviewed benign and
 positive captures, frozen device/session cohorts, and the prespecified
-coverage requirements. Multiclass detection, explanations, additional datasets,
+coverage requirements. Multiclass detection, additional datasets,
 Rust ingestion, and network-log integration remain planned. Check feature
 parity before transferring a model between exporters or integrating it into
 the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
 
 ### Next development milestones
 
-1. Scope alert explanations for newly scored alerts. Existing alerts retain
-   scores but not the original predictor rows, so they cannot be reliably
-   explained retroactively. Keep model scores and thresholds unchanged.
+1. Verify and review alert explanation summaries for newly scored alerts.
+   Existing alerts are not backfilled; scores and thresholds stay unchanged.
+   [Design decision](adr/0003-persist-alert-explanation-summaries.md)
 2. After explanations, prioritize larger work over dashboard polish. Scope
    Rust ingestion and network-log integration with parity tests for the
    current worker's checkpoint, deduplication, and recovery behavior.

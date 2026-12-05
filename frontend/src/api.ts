@@ -3,6 +3,16 @@ export type AlertStatus = 'unreviewed' | IncidentStatus
 export type NetworkRecord = Record<string, unknown>
 export const MAX_UPLOAD_RECORDS = 2_500
 
+export interface ScoreExplanation {
+  method: 'forest_path_v1'
+  baseline_probability: number
+  factors: { feature: string; contribution: number }[]
+  other_contribution: number
+}
+export interface AlertDetail extends Alert {
+  explanation?: ScoreExplanation | null
+}
+
 export interface Alert {
   id: string
   batch_id: string
@@ -325,7 +335,7 @@ export const api = {
       cursor = page.next_cursor
     }
   },
-  alert: (id: string, signal?: AbortSignal) => request<Alert>('/alerts/' + encodeURIComponent(id), { signal }),
+  alert: (id: string, signal?: AbortSignal) => request<AlertDetail>('/alerts/' + encodeURIComponent(id), { signal }),
   incident: (id: string, signal?: AbortSignal) => request<Incident>('/incidents/' + encodeURIComponent(id), { signal }),
   createIncident: (body: { title: string; description: string | null; alert_ids: string[] }) =>
     request<Incident>('/incidents', { method: 'POST', body: JSON.stringify(body) }),

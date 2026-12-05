@@ -72,6 +72,13 @@ class Alert(Base):
     attack_probability: Mapped[float] = mapped_column(Double)
 
 
+class AlertExplanation(Base):
+    __tablename__ = "alert_explanations"
+
+    alert_id: Mapped[UUID] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True)
+    summary: Mapped[dict] = mapped_column(JSON)
+
+
 class AnalystNote(Base):
     __tablename__ = "analyst_notes"
     __table_args__ = (Index("ix_analyst_notes_incident_id", "incident_id"),)

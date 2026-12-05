@@ -40,7 +40,7 @@ Run these commands from the repository root in PowerShell:
 
 The commands install the pinned dependencies, migrate the development
 database, print its applied revision, and serve the API locally. The
-expected head revision is `0004_zeek_browsing`. Port 8001 matches
+expected head revision is `0006_alert_explanations`. Port 8001 matches
 the dashboard's local proxy target. Open
 [Swagger UI](http://127.0.0.1:8001/docs) to explore the routes.
 

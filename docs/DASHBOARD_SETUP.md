@@ -37,7 +37,11 @@ credentials are handled by FastAPI.
   newest alerts. It does not download alert pages to calculate the figures.
 - **Alerts** searches and filters the full queue on the server, loading up
   to 50 matching rows at a time. Use **Load more** to continue. Open a row to
-  retrieve its details from the alert endpoint. A detection remains a
+  retrieve its details from the alert endpoint. When signed in, open **Why
+  this score?** to see factors that raised or lowered a new alert's model
+  score. Older alerts and unsupported explanations display **Explanation
+  unavailable**. An explanation describes the score, not proof or cause of
+  an attack. A detection remains a
   suspected attack, and the detail view shows the model probability.
 - **Network Traffic** displays offline imports and incoming Zeek flows.
   Recent activity, protocol counts, source health, and the first connection

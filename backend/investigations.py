@@ -13,11 +13,13 @@ from sqlalchemy import String, and_, case, cast, distinct, func, or_, select, tr
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
+from backend.alert_explanations import explain_alerts, explanation_info
 from backend.batch_processing import predict_records, request_digest
 from backend.database import get_session
 from backend.investigation_schemas import (
     AlertCursor,
     AlertDay,
+    AlertDetail,
     AlertInfo,
     AlertPage,
     AlertStatus,
@@ -29,7 +31,7 @@ from backend.investigation_schemas import (
     NoteInfo,
     OverviewSummary,
 )
-from backend.models import Alert, AnalystNote, Incident, PredictionBatch
+from backend.models import Alert, AlertExplanation, AnalystNote, Incident, PredictionBatch
 from backend.request_limits import JSONRequestRoute
 from backend.schemas import ErrorResponse, PredictRequest
 
@@ -78,6 +80,7 @@ def analyze(batch: PredictRequest, request: Request, response: Response, db: Dat
 
     model = request.app.state.model
     predictions = predict_records(model, batch.records)
+    explanations = explain_alerts(model, batch.records, predictions)
     created = db.scalar(
         insert(PredictionBatch)
         .values(
@@ -103,6 +106,10 @@ def analyze(batch: PredictRequest, request: Request, response: Response, db: Dat
     ]
     db.add_all(alerts)
     db.flush()
+    db.add_all(
+        AlertExplanation(alert_id=alert.id, summary=explanations[alert.record_index])
+        for alert in alerts if alert.record_index in explanations
+    )
     result = receipt(created, [alert.id for alert in alerts])
     db.commit()
     return result
@@ -282,12 +289,17 @@ def list_alert_page(
     return AlertPage(alerts=alerts, next_cursor=next_cursor)
 
 
-@router.get("/alerts/{alert_id}", response_model=AlertInfo)
-def get_alert(alert_id: UUID, db: Database):
+@router.get("/alerts/{alert_id}", response_model=AlertDetail)
+def get_alert(alert_id: UUID, request: Request, db: Database):
     row = db.execute(alert_query().where(Alert.id == alert_id)).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Alert not found.")
-    return alert_info(row)
+    stored = None
+    if getattr(request.app.state, "local_auth", None) is not None:
+        stored = db.get(AlertExplanation, alert_id)
+    alert = alert_info(row)
+    summary = explanation_info(stored.summary, alert.attack_probability) if stored is not None else None
+    return AlertDetail(**alert.model_dump(), explanation=summary)
 
 
 def find_incident(db, incident_id, *, lock=False):

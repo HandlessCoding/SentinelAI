@@ -1,5 +1,6 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertExplanation } from './AlertExplanation'
 import { api, type Alert, type AlertStatus, type OverviewSummary } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
 
@@ -183,6 +184,7 @@ export function Alerts({ selected, revision }: { selected?: string; revision: nu
           <div><dt>Batch ID</dt><dd className="mono">{detail.value.batch_id}</dd></div>
           <div><dt>Alert ID</dt><dd className="mono">{detail.value.id}</dd></div>
         </dl>
+        <AlertExplanation summary={detail.value.explanation} />
         <a className="button primary" href={detail.value.incident_id ? '#incidents/' + detail.value.incident_id : '#incidents/new/' + detail.value.id}>
           {detail.value.incident_id ? 'View incident' : 'Create incident'}
         </a>
