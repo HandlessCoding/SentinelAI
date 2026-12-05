@@ -19,6 +19,7 @@
 - Overview reads alert totals, distinct linked incidents, the seven-day
   trend, and recent alerts through one summary request. The alert queue uses
   stable cursors and loads further pages on demand. Neither changes detection.
+  [Local queue benchmark](OVERVIEW_BENCHMARK.md)
   [Dashboard workflows](DASHBOARD_SETUP.md#dashboard-workflows)
 
 ## Current milestone and next step
@@ -113,6 +114,20 @@ coverage requirements. Multiclass detection, explanations, additional datasets,
 Rust ingestion, and network-log integration remain planned. Check feature
 parity before transferring a model between exporters or integrating it into
 the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
+
+### Next development milestones
+
+1. Scope alert explanations for newly scored alerts. Existing alerts retain
+   scores but not the original predictor rows, so they cannot be reliably
+   explained retroactively. Keep model scores and thresholds unchanged.
+2. After explanations, prioritize larger work over dashboard polish. Scope
+   Rust ingestion and network-log integration with parity tests for the
+   current worker's checkpoint, deduplication, and recovery behavior.
+3. Advance multiclass detection when candidate labels, class support, and
+   independent evaluation splits are verified. Keep the binary detector and
+   its frozen evaluation separate.
+
+Each milestone still follows the approval stages in [AGENTS.md](../AGENTS.md).
 
 ## Engineering follow-up
 
