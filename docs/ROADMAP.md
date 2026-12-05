@@ -156,11 +156,14 @@ benchmark. No file-triage capability has shipped.
 
 1. **Prove the offline reporting workflow.** Start with a small set of harmless
    binaries with known behavior. Use capa to identify candidate capabilities
-   and Ghidra to check the supporting static evidence. Evaluate REA as the
-   reporting assistant, so an analyst can understand and review the findings
-   without opening a reverse-engineering tool. Treat evidence as data, not as
-   instructions. Do not run samples or give the reporting assistant general
-   shell or network access.
+   and Ghidra to check the supporting static evidence. The analyst explicitly
+   starts each offline check on a selected local file. Evaluate REA using an
+   agent the analyst connects; SentinelAI does not provide a default agent.
+   If no agent is connected, show the local tool findings and mark REA
+   reporting unavailable. The reporting integration receives only the
+   approved, minimized evidence for the selected file. Treat evidence as
+   data, not instructions. Do not run files or grant the reporting integration
+   shell, monitoring, or network access.
 2. **Verify the report against known behavior.** For each claim, distinguish
    what was observed, what is inferred, and what remains inconclusive. Include
    reviewable evidence references and the limits of static analysis. A capability
@@ -168,11 +171,15 @@ benchmark. No file-triage capability has shipped.
    milestone passes only when reports match the known fixture behavior, avoid
    unsupported claims, and make uncertainty clear enough for an analyst to decide
    whether to escalate.
-3. **Review before expanding.** Start with a local report, not a dashboard
-   service. Case attachment, correlation with network alerts, and additional
-   scanners such as YARA-X or ClamAV are separate later decisions. Live samples,
-   execution, external uploads, automated response, and hosted deployment are
-   outside this milestone.
+3. **Review the analyst controls before any live integration.** The future
+   live-monitoring entry point is a Run file checks button on a flagged alert
+   with a verified, authorized file association. If there is no file, show that
+   checks are unavailable. Never launch file tools merely because an alert
+   fires, scan all traffic, or collect files automatically. The explicit
+   offline action and analyst-connected REA agent follow the same consent model.
+   The first milestone is still a local report; live integration, case
+   attachment, additional scanners, sample execution, external uploads,
+   automated response, and hosted deployment are outside its scope.
 
 Follow the [major milestone approval stages](../AGENTS.md#major-milestone-workflow)
 and [security and data handling rules](../AGENTS.md#security-and-data-handling).
