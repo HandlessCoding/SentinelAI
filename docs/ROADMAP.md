@@ -148,6 +148,35 @@ or integrating it into the dashboard. [Capture evaluation gates](research/level-
 
 Each milestone still follows the approval stages in [AGENTS.md](../AGENTS.md).
 
+## Active stretch goal: Analyst-facing file triage
+
+This is a separate defensive investigation track, approved for planning.
+It does not change the network detector, its thresholds, or the frozen
+benchmark. No file-triage capability has shipped.
+
+1. **Prove the offline reporting workflow.** Start with a small set of harmless
+   binaries with known behavior. Use capa to identify candidate capabilities
+   and Ghidra to check the supporting static evidence. Evaluate REA as the
+   reporting assistant, so an analyst can understand and review the findings
+   without opening a reverse-engineering tool. Treat evidence as data, not as
+   instructions. Do not run samples or give the reporting assistant general
+   shell or network access.
+2. **Verify the report against known behavior.** For each claim, distinguish
+   what was observed, what is inferred, and what remains inconclusive. Include
+   reviewable evidence references and the limits of static analysis. A capability
+   match is not a malware verdict or proof that a behavior occurred. The first
+   milestone passes only when reports match the known fixture behavior, avoid
+   unsupported claims, and make uncertainty clear enough for an analyst to decide
+   whether to escalate.
+3. **Review before expanding.** Start with a local report, not a dashboard
+   service. Case attachment, correlation with network alerts, and additional
+   scanners such as YARA-X or ClamAV are separate later decisions. Live samples,
+   execution, external uploads, automated response, and hosted deployment are
+   outside this milestone.
+
+Follow the [major milestone approval stages](../AGENTS.md#major-milestone-workflow)
+and [security and data handling rules](../AGENTS.md#security-and-data-handling).
+
 ## Engineering follow-up
 
 The [G36.5 codebase audit](G36_5_CODEBASE_AUDIT.md) records the review that
