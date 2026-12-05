@@ -1,0 +1,39 @@
+name: Offline Rust Zeek parser
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  zeek-parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12.3"
+      - name: Install the Python reference dependencies
+        run: |
+          python -m pip install --only-binary=:all: SQLAlchemy==2.0.45 python-dotenv==1.2.4
+          python -m pip check
+      - name: Verify the Python reference
+        run: python -B -m unittest discover -s tests -p test_zeek_parser_reference.py
+      - name: Verify the pinned Rust parser
+        working-directory: rust/zeek-parser
+        run: |
+          rustup show
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+      - name: Audit the Rust lockfile
+        working-directory: rust/zeek-parser
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0 --no-default-features
+          cargo audit --deny warnings
+      - name: Verify exact parser output
+        run: python -B -m verification.zeek_parser.compare rust/zeek-parser/target/release/sentinelai-zeek-parser

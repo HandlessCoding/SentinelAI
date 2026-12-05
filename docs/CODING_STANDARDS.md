@@ -84,12 +84,19 @@ transaction outcomes, exact retries, file recovery, browser behavior, and access
 boundaries. Use profiles and reproducible benchmarks for resource and latency
 claims. [G37 verification cases](RELIABILITY_TESTING.md#g37-verification-to-implement)
 
-## Future Rust components
+## Rust experimental components
 
-When Rust enters the repository, pin the toolchain and add `cargo fmt --check`,
-`cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`,
-and RustSec dependency auditing against the committed lockfile to CI. Exercise
-supported feature sets. Require independent review of `unsafe` invariants and
-failure cases, with focused tests and benchmarks for performance-sensitive paths.
+The standalone Zeek parser pins Rust 1.94.0, rustfmt, and Clippy in its
+toolchain file. Commit its Cargo.lock. CI builds the release binary,
+checks formatting, denies Clippy warnings, runs locked tests and the
+Python differential harness, and audits the lockfile with cargo-audit
+0.23.0 (warnings denied). Keep these checks enforced for Rust changes.
+The first parser forbids unsafe code. Review input bounds, exact number
+conversion, and failure cases; document dependency provenance and
+repeatable performance evidence for parser changes. Exercise supported
+feature sets and independently review unsafe invariants in any future crate
+that permits unsafe code. Do not connect the
+prototype to the operational worker without separate approval.
+
 For every new language, add its pinned tools, CI checks, and stack-specific
 review requirements with the first component.
