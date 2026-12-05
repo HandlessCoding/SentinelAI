@@ -48,7 +48,9 @@ The passive live pilot passed on December 2, 2026. The two isolated guests
 completed the approved benign workload. The sensor reconciled live capture
 with packet evidence, recovered all nine combined flows, and counted the
 duplicate replay. The offline sensor-to-dashboard handoff also passed with
-those nine flows. G37 is at the human review checkpoint for the local changes.
+those nine flows. G37 is complete: the lab pilot and dashboard handoff were
+merged in [PR #18](https://github.com/HandlessCoding/SentinelAI/pull/18).
+This verifies the benign lab workflow, not live detection performance.
 [Pilot attempt evidence](G37_OFFLINE_PROVISIONING.md#replacement-pair-pilot-verification)
 [Regression workflow](RELIABILITY_TESTING.md) · [Sensor pilot gates](adr/0002-g37-sensor-local-postgresql.md)
 
