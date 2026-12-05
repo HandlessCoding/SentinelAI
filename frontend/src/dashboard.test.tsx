@@ -114,7 +114,8 @@ describe('dashboard', () => {
       ...incident,
       notes: [{ id: 'note-1', incident_id: incident.id, author: 'Analyst', text: 'Private note', created_at: incident.created_at }],
     }
-    vi.stubGlobal('fetch', vi.fn(async () => json(privateIncident)))
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => json(path.includes('/incidents?')
+      ? { incidents: [incident], next_cursor: null } : privateIncident)))
     const createObjectURL = vi.fn((_blob: Blob) => 'blob:incident-report')
     const revokeObjectURL = vi.fn()
     vi.stubGlobal('URL', class extends URL {
@@ -125,7 +126,7 @@ describe('dashboard', () => {
       expect(this.download).toBe('incident-report.json')
     })
     try {
-      render(<Investigations alerts={[second]} selected={incident.id} mode="incidents" revision={0} change={vi.fn()} />)
+      render(<Investigations selected={incident.id} mode="incidents" revision={0} change={vi.fn()} />)
       const button = await screen.findByRole('button', { name: 'Download incident report' }, { timeout: 500 })
       expect(download).not.toHaveBeenCalled()
       fireEvent.click(button)
@@ -246,7 +247,7 @@ describe('dashboard', () => {
     }))
     render(<App />)
     expect(await screen.findByText('API offline')).toBeTruthy()
-    expect(await screen.findByText('Could not load alerts')).toBeTruthy()
+    expect(await screen.findByText('Could not load overview')).toBeTruthy()
     online = true
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('API connected')).toBeTruthy()
@@ -305,20 +306,24 @@ describe('dashboard', () => {
   })
 
   it('opens a case from an alert and posts notes to the chosen incident', async () => {
-    const fetcher = vi.fn(async (path: string, options: RequestInit) =>
-      json(path.endsWith('/notes') ? { id: 'note-1' } : { ...incident, alert_ids: [first.id] }, options.method === 'POST' ? 201 : 200))
+    const fetcher = vi.fn(async (path: string, options: RequestInit) => {
+      if (path.includes('/incidents?')) return json({ incidents: [incident], next_cursor: null })
+      if (path.includes('/alerts/page?')) return json({ alerts: [first], next_cursor: null })
+      return json(path.endsWith('/notes') ? { id: 'note-1' } : { ...incident, alert_ids: [first.id] },
+        options.method === 'POST' ? 201 : 200)
+    })
     vi.stubGlobal('fetch', fetcher)
     const refresh = vi.fn()
-    const createView = render(<Investigations alerts={[first]} selected="new" initialAlert={first.id} mode="incidents" revision={0} change={refresh} />)
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Case from alert' } })
+    const createView = render(<Investigations selected="new" initialAlert={first.id} mode="incidents" revision={0} change={refresh} />)
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Case from alert' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create incident' }))
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
-    const [createPath, createOptions] = fetcher.mock.calls[0]
+    const [createPath, createOptions] = fetcher.mock.calls.find(([, options]) => options.method === 'POST')!
     expect(createPath).toBe('/api/incidents')
     expect(JSON.parse(String(createOptions.body))).toEqual({ title: 'Case from alert', description: null, alert_ids: [first.id] })
 
     createView.unmount()
-    render(<Investigations alerts={[second]} selected={incident.id} mode="notes" revision={0} change={refresh} />)
+    render(<Investigations selected={incident.id} mode="notes" revision={0} change={refresh} />)
     fireEvent.change(await screen.findByLabelText('Analyst name'), { target: { value: 'Example analyst' } })
     fireEvent.change(screen.getByLabelText('Investigation note'), { target: { value: 'Reviewed evidence.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }))
@@ -328,22 +333,53 @@ describe('dashboard', () => {
     expect(JSON.parse(String(noteOptions.body))).toEqual({ author: 'Example analyst', text: 'Reviewed evidence.' })
   })
 
+  it('loads active cases directly, retries the next page and switches to resolved cases', async () => {
+    const older = { ...incident, id: 'incident-2', title: 'Older active case' }
+    const resolved = { ...incident, id: 'incident-3', title: 'Resolved case', status: 'resolved' }
+    let more = 0
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.includes('/incidents?status=resolved')) return json({ incidents: [resolved], next_cursor: null })
+      if (path.includes('cursor=next')) return ++more === 1 ? json({ detail: 'Temporarily unavailable' }, 503)
+        : json({ incidents: [older], next_cursor: null })
+      if (path.includes('/incidents?')) return json({ incidents: [incident], next_cursor: 'next' })
+      if (path.endsWith('/incident-1')) return json(incident)
+      if (path.endsWith('/incident-3')) return json(resolved)
+      throw new Error('Unexpected request: ' + path)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<Investigations mode="incidents" revision={0} change={vi.fn()} />)
+    expect(await screen.findByRole('link', { name: /Test incident/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more incidents' }))
+    expect(await screen.findByText('Could not load more incidents')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Test incident/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more incidents' }))
+    expect(await screen.findByRole('link', { name: /Older active case/ })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Incident filter'), { target: { value: 'resolved' } })
+    expect(await screen.findByRole('link', { name: /Resolved case/ })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Older active case/ })).toBeNull()
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
+      '/api/incidents?status=active', '/api/incidents?status=active&cursor=next', '/api/incidents?status=resolved',
+    ]))
+    expect(fetcher.mock.calls.some(([path]) => path.includes('/alerts') || path.endsWith('/incident-2'))).toBe(false)
+  })
+
   it('keeps linked incidents available when a direct link is stale', async () => {
     let detailLoads = 0
     const fetcher = vi.fn(async (path: string) => {
       if (path.endsWith('/incident-1')) return json(incident)
+      if (path.includes('/incidents?')) return json({ incidents: [incident], next_cursor: null })
       return ++detailLoads === 1 ? json({ detail: 'Incident not found.' }, 404)
         : json({ ...incident, id: 'obsolete', title: 'Recovered incident' })
     })
     vi.stubGlobal('fetch', fetcher)
     const change = vi.fn()
-    render(<Investigations alerts={[second]} selected="obsolete" mode="incidents" revision={0} change={change} />)
+    render(<Investigations selected="obsolete" mode="incidents" revision={0} change={change} />)
     expect(await screen.findByRole('link', { name: /Test incident/ })).toBeTruthy()
     expect(await screen.findByText('Could not load incident')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry incident' }))
     expect(await screen.findByRole('heading', { name: 'Recovered incident' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /Test incident/ })).toBeTruthy()
-    expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/incident-1'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/incident-1'))).toHaveLength(0)
     expect(change).not.toHaveBeenCalled()
   })
 
@@ -352,23 +388,24 @@ describe('dashboard', () => {
       if (path.endsWith('/incident-1')) return json(incident)
       return new Promise<Response>(() => {})
     }))
-    render(<Investigations alerts={[second, { ...first, incident_id: 'pending' }]}
+    render(<Investigations
       selected={incident.id} mode="incidents" revision={0} change={vi.fn()} />)
     expect(await screen.findByRole('heading', { name: incident.title })).toBeTruthy()
-    expect(screen.getByText('Loading linked incidents')).toBeTruthy()
+    expect(screen.getByText('Loading incident queue')).toBeTruthy()
   })
 
   it('refreshes after a delayed create without changing the newer route or clearing its draft', async () => {
     let complete = (_response: Response) => {}
     const pending = new Promise<Response>(resolve => { complete = resolve })
-    let alertLoads = 0
+    let queueLoads = 0
     let finishRefresh = (_response: Response) => {}
     const pendingRefresh = new Promise<Response>(resolve => { finishRefresh = resolve })
     const created = { ...incident, id: 'incident-2', title: 'Newly persisted incident', updated_at: '2026-11-21T13:00:00Z' }
     vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
-      if (path.includes('/alerts/page?')) {
-        return ++alertLoads === 1 ? json({ alerts: [first, second], next_cursor: null }) : pendingRefresh
+      if (path.includes('/alerts/page?')) return json({ alerts: [first], next_cursor: null })
+      if (path.includes('/incidents?')) {
+        return ++queueLoads === 1 ? json({ incidents: [incident], next_cursor: null }) : pendingRefresh
       }
       if (path === '/api/incidents' && options.method === 'POST') return pending
       if (path.endsWith('/incident-1')) return json(incident)
@@ -382,16 +419,38 @@ describe('dashboard', () => {
     window.location.hash = '#notes'
     fireEvent.change(await screen.findByLabelText('Investigation note'), { target: { value: 'Unsaved draft' } })
     complete(json(created, 201))
-    await waitFor(() => expect(alertLoads).toBe(2))
+    await waitFor(() => expect(queueLoads).toBe(2))
     expect(window.location.hash).toBe('#notes')
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
-    finishRefresh(json({ alerts: [{ ...first, incident_id: created.id }, second], next_cursor: null }))
+    finishRefresh(json({ incidents: [created, incident], next_cursor: null }))
     expect(await screen.findByRole('link', { name: /Newly persisted incident/ })).toBeTruthy()
     expect(screen.getByDisplayValue('Unsaved draft')).toBeTruthy()
   })
 })
 
 describe('request helpers', () => {
+  it('keeps the incident list compatible with a POST-only older API', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.includes('/incidents?')) return json({ detail: 'Method Not Allowed' }, 405)
+      if (path.includes('/alerts/page?')) return json({ alerts: [second], next_cursor: null })
+      return json(incident)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const result = await api.incidentPage('active', null)
+    expect(result.incidents.map(item => item.id)).toEqual([incident.id])
+    expect(result.next_cursor).toBeNull()
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      '/api/incidents?status=active', '/api/alerts/page?limit=100', '/api/incidents/incident-1',
+    ])
+  })
+
+  it('does not treat a real incident list failure as an old API', async () => {
+    const fetcher = vi.fn(async () => json({ detail: 'Database temporarily unavailable' }, 503))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(api.incidentPage('active', null)).rejects.toMatchObject({ status: 503 })
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
   it('follows alert cursors and returns all rows', async () => {
     const page = Array.from({ length: 100 }, (_, i) => ({ ...first, id: String(i) }))
     const fetcher = vi.fn(async (path: string) => json(path.includes('cursor=')

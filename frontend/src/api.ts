@@ -1,4 +1,5 @@
 export type IncidentStatus = 'open' | 'investigating' | 'resolved'
+export type IncidentFilter = 'active' | 'resolved' | 'all'
 export type AlertStatus = 'unreviewed' | IncidentStatus
 export type NetworkRecord = Record<string, unknown>
 export const MAX_UPLOAD_RECORDS = 2_500
@@ -51,6 +52,13 @@ export interface Incident {
   updated_at: string
   alert_ids: string[]
   notes: Note[]
+}
+
+export type IncidentSummary = Pick<Incident, 'id' | 'title' | 'status' | 'updated_at'>
+export interface IncidentPage {
+  incidents: IncidentSummary[]
+  next_cursor: string | null
+  incomplete?: boolean
 }
 
 export interface ModelInfo {
@@ -319,12 +327,12 @@ export const api = {
       return { alerts: alerts.filter(alert => legacyAlertFilter(alert, query)), next_cursor: null }
     }
   },
-  async alerts(signal?: AbortSignal) {
+  async alerts(signal?: AbortSignal, unreviewedOnly = false) {
     const alerts = new Map<string, Alert>()
     const seen = new Set<string>()
     let cursor: string | null = null
     for (;;) {
-      const page = await api.alertPage('limit=100', cursor, signal)
+      const page = await api.alertPage(unreviewedOnly ? 'limit=100&status=unreviewed' : 'limit=100', cursor, signal)
       const previousCount = alerts.size
       for (const alert of page.alerts) alerts.set(alert.id, alert)
       if (page.next_cursor === null) return [...alerts.values()]
@@ -336,6 +344,23 @@ export const api = {
     }
   },
   alert: (id: string, signal?: AbortSignal) => request<AlertDetail>('/alerts/' + encodeURIComponent(id), { signal }),
+  async incidentPage(status: IncidentFilter, cursor: string | null, signal?: AbortSignal): Promise<IncidentPage> {
+    const query = new URLSearchParams({ status })
+    if (cursor !== null) query.set('cursor', cursor)
+    try {
+      return await request<IncidentPage>('/incidents?' + query, { signal })
+    } catch (error) {
+      // Before the queue, this collection path only accepted POST.
+      if (cursor !== null || !(error instanceof ApiError && error.status === 405)) throw error
+      const alerts = (await api.alerts(signal)).filter(item =>
+        status === 'all' || (item.investigation_status === 'resolved') === (status === 'resolved'))
+      const result = await Promise.allSettled(incidentIds(alerts).map(id => api.incident(id, signal)))
+      const incidents = result.flatMap(item => item.status === 'fulfilled' &&
+        (status === 'all' || (item.value.status === 'resolved') === (status === 'resolved')) ? [item.value] : [])
+      incidents.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || a.id.localeCompare(b.id))
+      return { incidents, next_cursor: null, incomplete: result.some(item => item.status === 'rejected') }
+    }
+  },
   incident: (id: string, signal?: AbortSignal) => request<Incident>('/incidents/' + encodeURIComponent(id), { signal }),
   createIncident: (body: { title: string; description: string | null; alert_ids: string[] }) =>
     request<Incident>('/incidents', { method: 'POST', body: JSON.stringify(body) }),

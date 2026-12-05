@@ -25,7 +25,11 @@ from backend.investigation_schemas import (
     AlertStatus,
     AnalysisReceipt,
     IncidentCreate,
+    IncidentCursor,
+    IncidentFilter,
     IncidentInfo,
+    IncidentPage,
+    IncidentSummary,
     IncidentUpdate,
     NoteCreate,
     NoteInfo,
@@ -300,6 +304,42 @@ def get_alert(alert_id: UUID, request: Request, db: Database):
     alert = alert_info(row)
     summary = explanation_info(stored.summary, alert.attack_probability) if stored is not None else None
     return AlertDetail(**alert.model_dump(), explanation=summary)
+
+
+@router.get("/incidents", response_model=IncidentPage)
+def list_incident_page(
+    db: Database, status: IncidentFilter = "active",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+):
+    query = select(Incident.id, Incident.title, Incident.status, Incident.updated_at)
+    if status == "active":
+        query = query.where(Incident.status.in_(("open", "investigating")))
+    elif status == "resolved":
+        query = query.where(Incident.status == "resolved")
+    if cursor is not None:
+        try:
+            boundary = IncidentCursor.model_validate_json(b64decode(cursor, altchars=b"-_", validate=True))
+            if (boundary.status, boundary.limit) != (status, limit):
+                raise ValueError("cursor scope mismatch")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid cursor for this incident filter.") from None
+        query = query.where(or_(
+            Incident.updated_at < boundary.updated_at,
+            and_(Incident.updated_at == boundary.updated_at, Incident.id > boundary.incident_id),
+        ))
+    rows = db.execute(query.order_by(Incident.updated_at.desc(), Incident.id).limit(limit + 1)).all()
+    incidents = [
+        IncidentSummary(id=row.id, title=row.title, status=row.status,
+                        updated_at=row.updated_at.replace(tzinfo=row.updated_at.tzinfo or UTC))
+        for row in rows[:limit]
+    ]
+    next_cursor = None
+    if len(rows) > limit:
+        last = incidents[-1]
+        marker = IncidentCursor(status=status, limit=limit, updated_at=last.updated_at, incident_id=last.id)
+        next_cursor = urlsafe_b64encode(marker.model_dump_json().encode()).decode()
+    return IncidentPage(incidents=incidents, next_cursor=next_cursor)
 
 
 def find_incident(db, incident_id, *, lock=False):

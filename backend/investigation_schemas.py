@@ -19,6 +19,7 @@ from ml.alert_explanations import MAX_FACTORS
 from ml.inference import FEATURE_TYPES
 
 IncidentStatus = Literal["open", "investigating", "resolved"]
+IncidentFilter = Literal["active", "resolved", "all"]
 AlertStatus = Literal["unreviewed", "open", "investigating", "resolved"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[^\x00]+$")]
 Author = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]+$")]
@@ -144,6 +145,27 @@ class NoteInfo(NoteCreate):
     id: UUID
     incident_id: UUID
     created_at: datetime
+
+
+class IncidentSummary(BaseModel):
+    id: UUID
+    title: str
+    status: IncidentStatus
+    updated_at: AwareDatetime
+
+
+class IncidentPage(BaseModel):
+    incidents: list[IncidentSummary]
+    next_cursor: str | None
+
+
+class IncidentCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: IncidentFilter
+    limit: int
+    updated_at: AwareDatetime
+    incident_id: UUID
 
 
 class IncidentInfo(BaseModel):
