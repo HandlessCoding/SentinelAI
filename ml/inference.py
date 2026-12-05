@@ -17,6 +17,7 @@ import sys
 import numpy as np
 from sklearn.pipeline import Pipeline
 
+from ml.alert_explanations import explain_forest
 from ml.inspect_dataset import DECIMAL, INTEGER, read_rows
 
 
@@ -174,6 +175,10 @@ class InferenceModel:
     model_version: str
     decision_threshold: float
     _pipeline: Pipeline
+
+    def explain(self, records, scores):
+        """Explain validated model inputs against their original saved scores."""
+        return explain_forest(self._pipeline, validated_batch(records), tuple(FEATURE_TYPES), scores)
 
     def predict(self, records):
         """Return one JSON-ready label and attack probability per input row."""

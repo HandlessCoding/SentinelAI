@@ -41,3 +41,6 @@ A record of suspected activity surfaced for analyst review.
 
 **Incident**:
 An analyst investigation that brings together one or more alerts and can include notes.
+
+**Alert explanation**:
+A summary of factors that moved a saved alert's model score. It describes the model decision, not whether an attack actually happened.

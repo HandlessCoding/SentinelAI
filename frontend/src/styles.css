@@ -299,3 +299,8 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.alert-explanation { margin-bottom: 1rem; }
+.alert-explanation h3 { margin: 0 0 .5rem; }
+.alert-explanation p { color: var(--muted); margin: 0 0 .75rem; }
+.alert-explanation .facts { margin-bottom: 0; }

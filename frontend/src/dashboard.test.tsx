@@ -53,6 +53,27 @@ describe('dashboard', () => {
     expect(fetcher).toHaveBeenCalledTimes(callCount + 1)
   })
 
+  it.each([true, false])('renders alert explanations with a compatible missing state (%s)', async (available) => {
+    const alert = available ? {
+      ...first, explanation: {
+        method: 'forest_path_v1', baseline_probability: .50, other_contribution: -.01,
+        factors: [{ feature: 'spkts', contribution: .45 }, { feature: 'dur', contribution: -.03 }],
+      },
+    } : first
+    vi.stubGlobal('fetch', vi.fn(async (path: string) =>
+      path.startsWith('/api/alerts/page?') ? json({ alerts: [first], next_cursor: null }) : json(alert)))
+    render(<Alerts selected={first.id} revision={0} />)
+    const panel = await screen.findByRole('region', { name: 'Why this score?' })
+    if (available) {
+      expect(within(panel).getByText('+45.0 pp')).toBeTruthy()
+      expect(within(panel).getByText('-3.0 pp')).toBeTruthy()
+      expect(within(panel).getByText('50.0%')).toBeTruthy()
+    } else {
+      expect(within(panel).getByText('Explanation unavailable for this alert.')).toBeTruthy()
+    }
+    expect(screen.getByRole('link', { name: 'Create incident' })).toBeTruthy()
+  })
+
   it('preserves validation errors from the current API', async () => {
     const fetcher = vi.fn(async (path: string) => path === '/api/overview'
       ? json(emptyOverview)

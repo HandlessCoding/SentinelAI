@@ -102,6 +102,25 @@ class InferenceTests(unittest.TestCase):
             current = load_model(self.package)
             self.assertEqual(current.predict([reordered]), current.predict([self.records[1]]))
 
+    def test_score_explanations_reconstruct_predictions_without_raw_values(self):
+        records = [self.records[0], self.records[1], {**self.records[3], "proto": "unseen-private-fixture"}]
+        scores = [row["attack_probability"] for row in self.model.predict(records)]
+        summaries = self.model.explain(records, scores)
+        self.assertEqual(summaries, self.model.explain(records, scores))
+        self.assertNotIn("unseen-private-fixture", str(summaries))
+        self.assertEqual(len(summaries), len(scores))
+        for summary, score in zip(summaries, scores, strict=True):
+            self.assertEqual(summary["method"], "forest_path_v1")
+            self.assertLessEqual(len(summary["factors"]), 4)
+            self.assertAlmostEqual(
+                summary["baseline_probability"] + summary["other_contribution"]
+                + sum(factor["contribution"] for factor in summary["factors"]),
+                score,
+            )
+        wrong_scores = [1.0 if score < 0.5 else 0.0 for score in scores]
+        with self.assertRaisesRegex(ValueError, "does not reconstruct"):
+            self.model.explain(records, wrong_scores)
+
     def test_default_threshold_includes_ties_in_normal(self):
         with patch.object(
             self.model._pipeline, "predict_proba", return_value=np.array([[0.5, 0.5], [0.499, 0.501]])

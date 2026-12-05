@@ -4,9 +4,19 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StringConstraints,
+    model_validator,
+)
 
 from backend.schemas import MAX_BATCH_SIZE
+from ml.alert_explanations import MAX_FACTORS
+from ml.inference import FEATURE_TYPES
 
 IncidentStatus = Literal["open", "investigating", "resolved"]
 AlertStatus = Literal["unreviewed", "open", "investigating", "resolved"]
@@ -34,6 +44,33 @@ class AlertInfo(BaseModel):
     prediction_timestamp: datetime
     investigation_status: AlertStatus
     incident_id: UUID | None
+
+
+class AlertFactor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    feature: str
+    contribution: FiniteFloat
+
+
+class AlertExplanationInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: Literal["forest_path_v1"]
+    baseline_probability: FiniteFloat = Field(ge=0, le=1)
+    factors: list[AlertFactor] = Field(max_length=MAX_FACTORS)
+    other_contribution: FiniteFloat
+
+    @model_validator(mode="after")
+    def validate_feature_names(self):
+        names = {factor.feature for factor in self.factors}
+        if len(names) != len(self.factors) or names.difference(FEATURE_TYPES):
+            raise ValueError("Unexpected explanation feature.")
+        return self
+
+
+class AlertDetail(AlertInfo):
+    explanation: AlertExplanationInfo | None = None
 
 
 class AlertPage(BaseModel):
