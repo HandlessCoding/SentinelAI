@@ -252,3 +252,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Standalone Rust parser build artifacts
+/rust/zeek-parser/target/

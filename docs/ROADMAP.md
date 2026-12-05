@@ -120,9 +120,10 @@ the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_
 1. Verify and review alert explanation summaries for newly scored alerts.
    Existing alerts are not backfilled; scores and thresholds stay unchanged.
    [Design decision](adr/0003-persist-alert-explanation-summaries.md)
-2. After explanations, prioritize larger work over dashboard polish. Scope
-   Rust ingestion and network-log integration with parity tests for the
-   current worker's checkpoint, deduplication, and recovery behavior.
+2. Evaluate the [offline Rust Zeek parser](RUST_ZEEK_PARSER.md). Its
+   synthetic CLI comparison does not change Python ingestion. A later
+   approved lab adapter must preserve checkpoint, deduplication and
+   recovery behavior before any runtime replacement is considered.
 3. Advance multiclass detection when candidate labels, class support, and
    independent evaluation splits are verified. Keep the binary detector and
    its frozen evaluation separate.

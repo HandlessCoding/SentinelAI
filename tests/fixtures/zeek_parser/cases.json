@@ -1,0 +1,39 @@
+{
+  "base_input": "{\"ts\":1,\"uid\":\"C1\",\"proto\":\"tcp\"",
+  "base_flow": {
+    "uid":"C1","timestamp_ns":"1000000000","proto":"tcp",
+    "duration_ns":null,"conn_state":null,"service":null,"history":null,
+    "orig_host":null,"orig_port":null,"resp_host":null,"resp_port":null,
+    "orig_pkts":null,"resp_pkts":null,"orig_ip_bytes":null,"resp_ip_bytes":null,
+    "orig_bytes":null,"resp_bytes":null,"missed_bytes":null
+  },
+  "cases": [
+    ["minimal", "", {}],
+    ["full precision", ",\"ts\":1.000000001,\"duration\":0.0000000011,\"orig_pkts\":9223372036854775807,\"resp_pkts\":0", {"timestamp_ns":"1000000001","duration_ns":"2","orig_pkts":"9223372036854775807","resp_pkts":"0"}],
+    ["numeric exponent", ",\"ts\":1e-9", {"timestamp_ns":"1"}],
+    ["negative zero", ",\"ts\":-0,\"orig_pkts\":-0", {"timestamp_ns":"0","orig_pkts":"0"}],
+    ["time above signed limit", ",\"ts\":9223372036.854775808", null],
+    ["time at signed limit", ",\"ts\":9223372036.854775807", {"timestamp_ns":"9223372036854775807"}],
+    ["time below nanosecond precision", ",\"ts\":1.0000000001", null],
+    ["short duration below nanosecond", ",\"duration\":0.0000000001", null],
+    ["counter above signed limit", ",\"orig_pkts\":9223372036854775808", null],
+    ["negative counter", ",\"orig_pkts\":-1", null],
+    ["float counter", ",\"orig_pkts\":1.0", null],
+    ["boolean counter", ",\"orig_pkts\":true", null],
+    ["optional missing", ",\"orig_pkts\":\"-\",\"resp_pkts\":null,\"id.orig_h\":\"-\"", {}],
+    ["canonical direction and bounds", ",\"id.orig_h\":\"2001:0db8:0000::1\",\"id.orig_p\":0,\"id.resp_h\":\"192.0.2.2\",\"id.resp_p\":65535", {"orig_host":"2001:db8::1","orig_port":0,"resp_host":"192.0.2.2","resp_port":65535}],
+    ["mapped IPv6", ",\"id.orig_h\":\"::ffff:192.0.2.1\"", {"orig_host":"::ffff:c000:201"}],
+    ["scoped IPv6", ",\"id.orig_h\":\"fe80::1%eth0\"", null],
+    ["invalid port", ",\"id.resp_p\":65536", null],
+    ["invalid port type", ",\"id.orig_p\":false", null],
+    ["protocol last wins", ",\"proto\":\"udp\"", {"proto":"udp"}],
+    ["invalid protocol", ",\"proto\":\"gre\"", null],
+    ["valid non-TCP transport", ",\"proto\":\"icmp\",\"conn_state\":\"OTH\"", {"proto":"icmp","conn_state":"OTH"}],
+    ["invalid state", ",\"conn_state\":\"bad-state\"", null],
+    ["printable text", ",\"service\":\"d\\u00e9mo\",\"history\":\"Sh A\"", {"service":"d\u00e9mo","history":"Sh A"}],
+    ["nonprintable text", ",\"service\":\"ab\\u200bc\"", null],
+    ["missing optional literal dash", ",\"service\":\"-\",\"history\":null", {}],
+    ["invalid UID", ",\"uid\":\"bad-id\"", null],
+    ["irrelevant field", ",\"unused\":{\"nested\":[1,2,3]}", {}]
+  ]
+}
