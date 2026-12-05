@@ -109,3 +109,12 @@ isolated live pilot. [Worker and browsing](DATABASE_SETUP.md#run-continuous-zeek
 The API validates JSON media type, encoding, request size, record count, and predictor values. Server-side limits also apply to direct API clients. A database outage makes alert and investigation operations return a generic `503`. CSV preview, prediction, and API health remain available with the model loaded. `/health` reports API availability. If the model package is missing or fails validation, API startup fails. [API startup and errors](../backend/main.py), [JSON request limits](../backend/request_limits.py), [Reliability testing](RELIABILITY_TESTING.md)
 
 The supported deployment is a local demonstration for trusted users. The system accepts prepared benchmark-format predictors, produces reviewable suspicions, and organizes human investigation. Live traffic feature extraction, live-network detection effectiveness, and operational alert volume require separate validation. [Final evaluation limitations](FINAL_MODEL_EVALUATION.md#limits-and-interpretation)
+
+The incident queue reads case summaries directly via \`GET /incidents\`. Active
+(Open and Investigating) is the default; Resolved and All are also available.
+The bounded cursor is scoped to the filter and page size, ordered by case
+update time descending and UUID ascending. A concurrent update can move a
+case ahead of the cursor; refresh to see current queue positions. The summary
+omits descriptions, alert IDs, and notes. Existing case detail and write routes
+are unchanged; no migration is required. The browser uses the old alert-based
+discovery path only when an older API reports that the list method is unavailable.

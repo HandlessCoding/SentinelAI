@@ -35,14 +35,6 @@ export default function App() {
     </button>} />} />
 }
 
-function useWorkspaceData(page: Page, revision: number) {
-  const overview = useResource(page === 'overview' ? api.overview : null, undefined, revision)
-  const needsAllAlerts = page === 'incidents' || page === 'notes'
-  const alerts = useResource(needsAllAlerts ? api.alerts : null, undefined, revision)
-  const workspace = page === 'overview' ? overview : alerts
-  return { overview, alerts, workspace }
-}
-
 function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   const [{ page, selected, initialAlert }, setRoute] = useState(readRoute)
   const [revision, setRevision] = useState(0)
@@ -131,7 +123,7 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   }, [revision])
 
   const model = useResource(useCallback((signal: AbortSignal) => api.model(signal), [revision]))
-  const { overview, alerts, workspace } = useWorkspaceData(page, revision)
+  const overview = useResource(page === 'overview' ? api.overview : null, undefined, revision)
   const current = pages[page]
 
   return <div className="shell">
@@ -176,15 +168,14 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
         </div>
         {page === 'analyze' ? <Analyze model={model.value} refresh={refresh} /> : page === 'traffic' ?
           <Traffic selected={selected} revision={revision} refresh={refresh} /> : page === 'alerts' ?
-          <Alerts selected={selected} revision={revision} /> : <>
-          {workspace.loading && <div className="panel"><State kind="loading" title="Loading workspace data" /></div>}
-          {workspace.error && <div className="panel"><State kind="error" title="Could not load alerts" detail={workspace.error}>
-            <button className="button secondary" onClick={refresh}>Retry</button>
-          </State></div>}
-          {overview.value && page === 'overview' && <Overview summary={overview.value} />}
-          {alerts.value && (page === 'incidents' || page === 'notes') &&
-            <Investigations alerts={alerts.value} selected={selected} initialAlert={initialAlert} mode={page} change={refresh} revision={revision} />}
-        </>}
+          <Alerts selected={selected} revision={revision} /> : page === 'incidents' || page === 'notes' ?
+          <Investigations selected={selected} initialAlert={initialAlert} mode={page} change={refresh} revision={revision} /> : <>
+            {overview.loading && <div className="panel"><State kind="loading" title="Loading workspace data" /></div>}
+            {overview.error && <div className="panel"><State kind="error" title="Could not load overview" detail={overview.error}>
+              <button className="button secondary" onClick={refresh}>Retry</button>
+            </State></div>}
+            {overview.value && <Overview summary={overview.value} />}
+          </>}
       </main>
     </div>
   </div>

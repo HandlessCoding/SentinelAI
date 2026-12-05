@@ -58,11 +58,14 @@ credentials are handled by FastAPI.
   the sensor saw the traffic.
   [Offline import](DATABASE_SETUP.md#import-reviewed-zeek-flows-offline) ·
   [Continuous replay and worker setup](DATABASE_SETUP.md#run-continuous-zeek-ingestion)
-- **Incidents** discovers incident records through alert links. Select
-  **New incident** to enter a title and link unassigned
-  alerts. Select an existing incident to edit its title, description,
-  or status.
-- **Analyst Notes** displays the selected incident's notes and accepts an
+- **Incidents** opens the incident queue with Open and Investigating cases.
+  Use **Incident filter** to see Resolved or All incidents, and **Load more
+  incidents** when another page is available. The queue shows case summaries
+  ordered by the last case update. Notes and linked alerts load only when you
+  open a case. Refresh to see cases that moved while you were paging.
+  Select **New incident** to enter a title and link unassigned alerts, or
+  open an existing case to edit its title, description, or status.
+- **Analyst Notes** uses the same queue and displays the selected incident's notes and accepts an
   analyst name and note. The analyst name is entered by the user in this
   local workflow.
 - **Analyze** offers **Manual JSON** and **CSV upload**. Manual JSON accepts

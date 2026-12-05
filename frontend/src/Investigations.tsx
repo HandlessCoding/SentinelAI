@@ -1,6 +1,6 @@
 import { ClipboardList, Download, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, incidentIds, type Alert, type Incident, type IncidentStatus } from './api'
+import { api, type Alert, type Incident, type IncidentFilter, type IncidentPage, type IncidentStatus } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useResource } from './shared'
 
 function downloadIncidentReport(incident: Incident) {
@@ -132,52 +132,118 @@ function NotePanel({ incident, change }: { incident: Incident; change: () => voi
   </>
 }
 
-export function Investigations({ alerts, selected, initialAlert, mode, revision, change }: {
-  alerts: Alert[]; selected?: string; initialAlert?: string; mode: 'incidents' | 'notes'; revision: number; change: () => void
+function IncidentQueueRows({ first, filter, selected, mode }: {
+  first: IncidentPage; filter: IncidentFilter; selected?: string; mode: 'incidents' | 'notes'
 }) {
-  const keys = incidentIds(alerts).join(',')
+  const [more, setMore] = useState<IncidentPage>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string>()
+  const request = useRef<AbortController | null>(null)
+  const seen = useRef(new Set<string>())
+  const page = more ?? first
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function loadMore(cursor: string) {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setPending(true)
+    setError(undefined)
+    try {
+      const next = await api.incidentPage(filter, cursor, controller.signal)
+      if (controller.signal.aborted) return
+      if (next.next_cursor === cursor || (next.next_cursor && seen.current.has(next.next_cursor))) {
+        throw new Error('Incident pages stopped advancing. Refresh to try again.')
+      }
+      seen.current.add(cursor)
+      setMore(previous => {
+        const rows = new Map((previous ?? first).incidents.map(item => [item.id, item]))
+        for (const item of next.incidents) rows.set(item.id, item)
+        return { incidents: [...rows.values()], next_cursor: next.next_cursor }
+      })
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(message(reason))
+    } finally {
+      request.current = null
+      if (!controller.signal.aborted) setPending(false)
+    }
+  }
+
+  const cursor = page.next_cursor
+  return <>
+    {page.incidents.length ? <ul className="case-items">{page.incidents.map(item => <li key={item.id}>
+      <a href={'#' + mode + '/' + item.id} aria-current={selected === item.id ? 'true' : undefined}>
+        <FileSearch size={19} /><span><strong>{item.title}</strong><small>#{shortId(item.id)}</small><Status status={item.status} /></span>
+      </a>
+    </li>)}</ul> : !first.incomplete && <State title="No incidents match this filter" detail="Choose a different status to see other incidents." />}
+    {error && <State kind="error" title="Could not load more incidents" detail={error} />}
+    {cursor !== null && <div className="case-action">
+      <button className="button secondary" disabled={pending} onClick={() => void loadMore(cursor)}>
+        {pending ? 'Loading incidents...' : 'Load more incidents'}
+      </button>
+    </div>}
+  </>
+}
+
+function NewIncident({ initialAlert, revision, change }: {
+  initialAlert?: string; revision: number; change: () => void
+}) {
+  const [retry, setRetry] = useState(0)
+  const load = useCallback((signal: AbortSignal) => api.alerts(signal, true), [])
+  const alerts = useResource(load, undefined, revision + retry)
+  return <>
+    {alerts.loading && <State kind="loading" title="Loading unassigned alerts" />}
+    {alerts.error && <State kind="error" title="Could not load unassigned alerts" detail={alerts.error}>
+      <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry alerts</button>
+    </State>}
+    {alerts.value && <IncidentForm unassigned={alerts.value.filter(item => item.incident_id === null)}
+      initialAlert={initialAlert} change={change} />}
+  </>
+}
+
+export function Investigations({ selected, initialAlert, mode, revision, change }: {
+  selected?: string; initialAlert?: string; mode: 'incidents' | 'notes'; revision: number; change: () => void
+}) {
+  const [filter, setFilter] = useState<IncidentFilter>('active')
   const [listRetries, setListRetries] = useState(0)
   const [detailRetries, setDetailRetries] = useState(0)
   const [defaultIncidentId, setDefaultIncidentId] = useState<string>()
-  const resources = useResource(useCallback(async (signal: AbortSignal) => {
-    const ids = keys ? keys.split(',') : []
-    const results = await Promise.allSettled(ids.map(id => api.incident(id, signal)))
-    const incidents: Incident[] = []
-    const errors = new Map<string, string>()
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled') incidents.push(result.value)
-      else errors.set(ids[index], message(result.reason))
-    })
-    return { incidents: incidents.sort((a, b) => b.updated_at.localeCompare(a.updated_at)), errors }
-  }, [keys]), undefined, revision + listRetries)
-  const firstIncident = resources.value?.incidents[0]
+  const listVersion = revision + listRetries
+  const load = useCallback(async (signal: AbortSignal) => ({
+    version: listVersion,
+    page: await api.incidentPage(filter, null, signal),
+  }), [filter, listVersion])
+  const list = useResource(load)
+  const firstId = list.value?.page.incidents[0]?.id
   useEffect(() => {
-    if (!selected && !defaultIncidentId && firstIncident) setDefaultIncidentId(firstIncident.id)
-  }, [selected, defaultIncidentId, firstIncident])
-  const currentId = selected ?? defaultIncidentId
+    if (!selected && !defaultIncidentId && firstId) setDefaultIncidentId(firstId)
+  }, [selected, defaultIncidentId, firstId])
+  const currentId = selected ?? defaultIncidentId ?? firstId
   const directId = currentId === 'new' ? undefined : currentId
   const loadDetail = useCallback((signal: AbortSignal) => api.incident(directId!, signal), [directId])
   const detail = useResource(directId ? loadDetail : null, undefined, revision + detailRetries)
-  const incidents = resources.value?.incidents ?? []
-  const incident = directId ? detail.value ?? incidents.find(item => item.id === directId)
-    : currentId === 'new' ? undefined : firstIncident
-  const detailError = detail.error
-  const detailLoading = directId ? detail.loading : resources.loading
-  const unassigned = alerts.filter(alert => alert.incident_id === null)
+  const incident = detail.value
 
   return <div className="investigation-layout">
     <section className="panel case-list">
-      <div className="panel-heading"><div><h2>Linked incidents</h2><p>{resources.value ? incidents.length + ' linked incidents' : 'Linked to alerts'}</p></div></div>
-      {mode === 'incidents' && <div className="case-action"><a className="button secondary" href="#incidents/new"><Plus size={17} />New incident</a></div>}
-      {resources.loading && <State kind="loading" title="Loading linked incidents" />}
-      {(resources.value?.errors.size ?? 0) > 0 && <State kind="error" title="Some incidents could not be loaded">
+      <div className="panel-heading"><div><h2>Incident queue</h2><p>Most recently updated first</p></div></div>
+      <div className="case-action field-stack">
+        <label>Incident filter<select value={filter} onChange={event => {
+          setDefaultIncidentId(undefined)
+          setFilter(event.target.value as IncidentFilter)
+        }}>
+          <option value="active">Active (Open and Investigating)</option>
+          <option value="resolved">Resolved</option>
+          <option value="all">All incidents</option>
+        </select></label>
+        {mode === 'incidents' && <a className="button secondary" href="#incidents/new"><Plus size={17} />New incident</a>}
+      </div>
+      {list.loading && <State kind="loading" title="Loading incident queue" />}
+      {(list.error || list.value?.page.incomplete) && <State kind="error" title="Could not load the complete incident queue" detail={list.error}>
         <button className="button secondary" onClick={() => setListRetries(value => value + 1)}>Retry incident list</button>
       </State>}
-      {resources.value && (incidents.length ? <ul className="case-items">{incidents.map(item => <li key={item.id}>
-        <a href={'#' + mode + '/' + item.id} aria-current={incident?.id === item.id ? 'true' : undefined}>
-          <FileSearch size={19} /><span><strong>{item.title}</strong><small>#{shortId(item.id)}</small><Status status={item.status} /></span>
-        </a>
-      </li>)}</ul> : !resources.value.errors.size && <State title="No incidents yet" detail="Create an incident from an unassigned alert." />)}
+      {list.value && <IncidentQueueRows key={filter + ':' + revision + ':' + listRetries} first={list.value.page}
+        filter={filter} selected={currentId} mode={mode} />}
     </section>
     <section className="panel">
       <div className="panel-heading">
@@ -185,11 +251,11 @@ export function Investigations({ alerts, selected, initialAlert, mode, revision,
           {incident && <p>#{shortId(incident.id)} · Updated {dateTime(incident.updated_at)}</p>}</div>
         {incident && <Status status={incident.status} />}
       </div>
-      {selected === 'new' && mode === 'incidents' && <IncidentForm key={initialAlert} unassigned={unassigned} initialAlert={initialAlert} change={change} />}
+      {selected === 'new' && mode === 'incidents' && <NewIncident key={initialAlert} initialAlert={initialAlert} revision={revision} change={change} />}
       {selected !== 'new' && incident && (mode === 'notes'
         ? <NotePanel key={incident.id} incident={incident} change={change} />
         : <>
-          <IncidentForm key={incident.id + incident.updated_at} incident={incident} unassigned={unassigned} change={change} />
+          <IncidentForm key={incident.id + incident.updated_at} incident={incident} unassigned={[]} change={change} />
           <div className="linked-alerts"><h3><ClipboardList size={18} /> Linked alerts</h3>
             <div>{incident.alert_ids.map(id => <a className="button secondary" key={id} href={'#alerts/' + id}>#{shortId(id)}</a>)}
               <a className="button secondary" href={'#notes/' + incident.id}>View notes</a>
@@ -198,11 +264,11 @@ export function Investigations({ alerts, selected, initialAlert, mode, revision,
               </button></div>
           </div>
         </>)}
-      {selected !== 'new' && detailError && <State kind="error" title="Could not load incident" detail={detailError}>
+      {selected !== 'new' && detail.error && <State kind="error" title="Could not load incident" detail={detail.error}>
         <button className="button secondary" onClick={() => setDetailRetries(value => value + 1)}>Retry incident</button>
       </State>}
-      {selected !== 'new' && detailLoading && <State kind="loading" title="Loading incident details" />}
-      {!currentId && resources.value && !incident && <State title="Select an incident" detail="Linked incidents appear after an alert is assigned." />}
+      {selected !== 'new' && detail.loading && <State kind="loading" title="Loading incident details" />}
+      {!currentId && list.value && !incident && <State title="Select an incident" detail="Choose an incident from the queue to view its details." />}
     </section>
   </div>
 }
