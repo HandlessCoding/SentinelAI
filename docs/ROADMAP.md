@@ -16,6 +16,11 @@
   recovery, and source health in Network Traffic. Recorded replay verified
   this path. The isolated live pilot is planned. [G36 replay verification](LAB_GUIDE.md#g36-continuous-replay-verification)
 
+- Overview reads alert totals, distinct linked incidents, the seven-day
+  trend, and recent alerts through one summary request. The alert queue uses
+  stable cursors and loads further pages on demand. Neither changes detection.
+  [Dashboard workflows](DASHBOARD_SETUP.md#dashboard-workflows)
+
 ## Current milestone and next step
 
 **Offline development setup is complete.** SentinelAI-Ubuntu-Final
@@ -117,5 +122,4 @@ and the [major milestone workflow](../AGENTS.md#major-milestone-workflow)
 for future changes.
 
 Agree on a repository license.
-Stable alert pagination and cross-platform dependency locking can follow
-as separately verified changes. [Engineering review](G27_5_ENGINEERING_REVIEW.md)
+Cross-platform dependency locking remains a separate engineering follow-up. [Engineering review](G27_5_ENGINEERING_REVIEW.md)

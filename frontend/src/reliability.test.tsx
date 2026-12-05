@@ -38,6 +38,10 @@ function stubWorkspace(status = 200) {
     if (path === '/api/health') return json({ status: 'ok' })
     if (path === '/api/model/info') return json(model)
     if (path === '/api/predict') return predictions()
+    if (path.startsWith('/api/overview?')) {
+      return status === 200 ? json({ total_alerts: 1, unreviewed_alerts: 1, active_incidents: 0,
+        resolved_incidents: 0, trend: [], recent_alerts: [alert] }) : json({ detail: 'Database unavailable.' }, status)
+    }
     if (path.startsWith('/api/alerts/page?')) {
       return status === 200 ? json({ alerts: [alert], next_cursor: null }) : json({ detail: 'Database unavailable.' }, status)
     }

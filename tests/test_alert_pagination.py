@@ -104,6 +104,63 @@ class AlertPaginationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_overview_aggregates_once_per_incident_and_caps_recent_alerts(self):
+        self.add_batch(300, self.start + timedelta(hours=1), (5, 6, 7, 8, 9))
+        self.add_batch(400, self.start + timedelta(days=1), (10,))
+        active, resolved, orphan = (UUID(int=i) for i in (501, 502, 503))
+        with Session(self.engine) as db:
+            db.add_all(
+                Incident(id=incident_id, title="synthetic", status=status)
+                for incident_id, status in (
+                    (active, "open"),
+                    (resolved, "resolved"),
+                    (orphan, "investigating"),
+                )
+            )
+            db.flush()
+            for value, incident_id in ((1, active), (2, active), (3, resolved)):
+                db.get(Alert, UUID(int=value)).incident_id = incident_id
+            db.commit()
+
+        bounds = [(self.start + timedelta(days=i)).isoformat() for i in range(-6, 2)]
+        response = self.client.get("/overview", params=[("day_start", day) for day in bounds])
+        self.assertEqual(response.status_code, 200)
+        summary = response.json()
+        self.assertEqual(
+            [
+                summary[key]
+                for key in ("total_alerts", "unreviewed_alerts", "active_incidents", "resolved_incidents")
+            ],
+            [10, 7, 1, 1],
+        )
+        self.assertEqual([day["count"] for day in summary["trend"]], [0, 0, 0, 0, 0, 1, 8])
+        self.assertEqual(self.ids(summary["recent_alerts"]), [10, 5, 6, 7, 8])
+
+    def test_overview_respects_a_23_hour_local_day(self):
+        start = datetime(2026, 3, 8, 5, tzinfo=UTC)
+        for index, minutes in enumerate((-1, 0, 1379, 1380)):
+            self.add_batch(400 + index, start + timedelta(minutes=minutes), (20 + index,))
+        bounds = [start - timedelta(days=i) for i in range(6, -1, -1)] + [start + timedelta(hours=23)]
+        result = self.client.get("/overview", params=[("day_start", day.isoformat()) for day in bounds])
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([day["count"] for day in result.json()["trend"]], [0, 0, 0, 0, 0, 1, 2])
+
+    def test_overview_empty_and_invalid_boundaries(self):
+        with Session(self.engine) as db:
+            for alert in db.query(Alert):
+                db.delete(alert)
+            db.commit()
+        response = self.client.get("/overview")
+        self.assertEqual(response.status_code, 200)
+        summary = response.json()
+        self.assertEqual(summary["total_alerts"], 0)
+        self.assertEqual(summary["recent_alerts"], [])
+        self.assertEqual([day["count"] for day in summary["trend"]], [0] * 7)
+        for bounds in ([self.start.isoformat()], [self.start.isoformat()] * 8):
+            with self.subTest(length=len(bounds)):
+                response = self.client.get("/overview", params=[("day_start", day) for day in bounds])
+                self.assertEqual(response.status_code, 422)
+
     def test_empty_page_has_no_cursor(self):
         response = self.client.get("/alerts/page", params={"status": "resolved"})
         self.assertEqual(response.json(), {"alerts": [], "next_cursor": None})

@@ -1,6 +1,6 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, incidentIds, type Alert, type AlertStatus } from './api'
+import { api, type Alert, type AlertStatus, type OverviewSummary } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
 
 export function AlertTable({ alerts }: { alerts: Alert[] }) {
@@ -21,33 +21,20 @@ export function AlertTable({ alerts }: { alerts: Alert[] }) {
   </table></div>
 }
 
-function weekCounts(alerts: Alert[]) {
-  const now = new Date()
-  return Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index - 6)
-    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
-    return {
-      label: day.toLocaleDateString(undefined, { weekday: 'short' }),
-      full: day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-      count: alerts.filter(alert => {
-        const timestamp = new Date(alert.prediction_timestamp)
-        return day <= timestamp && timestamp < next
-      }).length,
-    }
+export function Overview({ summary }: { summary: OverviewSummary }) {
+  const { total_alerts: total, unreviewed_alerts: unreviewed, active_incidents: active,
+    resolved_incidents: resolved, recent_alerts: recent, trend } = summary
+  const linked = total - unreviewed
+  const reviewedShare = total ? linked / total : 0
+  const days = trend.map(({ start, count }) => {
+    const date = new Date(start)
+    return { start, count, label: date.toLocaleDateString(undefined, { weekday: 'short' }),
+      full: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }
   })
-}
-
-export function Overview({ alerts }: { alerts: Alert[] }) {
-  const unreviewed = alerts.filter(alert => alert.investigation_status === 'unreviewed').length
-  const active = incidentIds(alerts.filter(alert => alert.investigation_status !== 'resolved')).length
-  const resolved = incidentIds(alerts.filter(alert => alert.investigation_status === 'resolved')).length
-  const linked = alerts.length - unreviewed
-  const reviewedShare = alerts.length ? linked / alerts.length : 0
-  const days = weekCounts(alerts)
   const step = Math.max(1, Math.ceil(Math.max(...days.map(day => day.count)) / 4))
   const ceiling = step * 4
   const metrics = [
-    { label: 'Total alerts', value: alerts.length, icon: BellRing, tone: 'cyan', caption: 'Persisted detections' },
+    { label: 'Total alerts', value: total, icon: BellRing, tone: 'cyan', caption: 'Persisted detections' },
     { label: 'Unreviewed alerts', value: unreviewed, icon: CircleAlert, tone: 'amber', caption: 'Awaiting an investigation' },
     { label: 'Active incidents', value: active, icon: Activity, tone: 'blue', caption: 'Open or investigating' },
     { label: 'Resolved incidents', value: resolved, icon: Archive, tone: 'green', caption: 'Closed investigations' },
@@ -64,10 +51,10 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
         <div className="chart" role="img" aria-label={'Alerts by day. ' + days.map(day => day.full + ': ' + day.count).join(', ')}>
           <div className="chart-axis">{[4, 3, 2, 1, 0].map(level => <span key={level}>{level * step}</span>)}</div>
           <div className="chart-plot">
-            <div className="chart-bars">{days.map(day => <div key={day.full} className="bar-slot" title={day.full + ': ' + day.count + ' alerts'}>
+            <div className="chart-bars">{days.map(day => <div key={day.start} className="bar-slot" title={day.full + ': ' + day.count + ' alerts'}>
               <span className="bar" style={{ height: ((day.count / ceiling) * 100) + '%' }} />
             </div>)}</div>
-            <div className="chart-labels">{days.map(day => <span key={day.full}>{day.label}</span>)}</div>
+            <div className="chart-labels">{days.map(day => <span key={day.start}>{day.label}</span>)}</div>
           </div>
         </div>
       </section>
@@ -75,8 +62,8 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
         <div className="panel-heading"><div><h2>Alert breakdown</h2><p>Investigation coverage</p></div></div>
         <div className="ring-layout">
           <div className="ring" aria-label={linked + ' linked alerts and ' + unreviewed + ' unreviewed alerts'} role="img"
-            style={alerts.length ? { background: `conic-gradient(#4bdcca 0 ${reviewedShare * 100}%, #dca45b 0 100%)` } : undefined}>
-            <div><strong>{alerts.length.toLocaleString()}</strong><span>Alerts</span></div>
+            style={total ? { background: `conic-gradient(#4bdcca 0 ${reviewedShare * 100}%, #dca45b 0 100%)` } : undefined}>
+            <div><strong>{total.toLocaleString()}</strong><span>Alerts</span></div>
           </div>
           <div className="legend">
             <div><span><i />Linked to incident</span><strong>{linked}</strong></div>
@@ -87,7 +74,7 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
     </div>
     <section className="panel">
       <div className="panel-heading"><div><h2>Recent alerts</h2><p>Latest suspected attacks from the local workspace</p></div><a className="button secondary" href="#alerts">View alerts</a></div>
-      <AlertTable alerts={alerts.slice(0, 5)} />
+      <AlertTable alerts={recent} />
     </section>
   </>
 }

@@ -15,6 +15,15 @@ export interface Alert {
   incident_id: string | null
 }
 
+export interface OverviewSummary {
+  total_alerts: number
+  unreviewed_alerts: number
+  active_incidents: number
+  resolved_incidents: number
+  trend: { start: string; count: number }[]
+  recent_alerts: Alert[]
+}
+
 export interface Note {
   id: string
   incident_id: string
@@ -222,6 +231,15 @@ export const api = {
     request<{ flows: TrafficFlow[]; page_cursor: string; next_cursor: string | null }>('/traffic/flows?' + query, { signal }),
   trafficFlow: (id: string, signal?: AbortSignal) =>
     request<TrafficDetail>('/traffic/flows/' + encodeURIComponent(id), { signal }),
+  overview: (signal: AbortSignal) => {
+    const now = new Date()
+    const query = new URLSearchParams()
+    for (let index = -6; index <= 1; index++) {
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index)
+      query.append('day_start', midnight.toISOString())
+    }
+    return request<OverviewSummary>('/overview?' + query, { signal })
+  },
   alertPage: (filters: string, cursor: string | null, signal: AbortSignal) => {
     const query = new URLSearchParams(filters)
     if (cursor !== null) query.set('cursor', cursor)

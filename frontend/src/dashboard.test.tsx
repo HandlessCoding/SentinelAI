@@ -20,6 +20,9 @@ const incident: Incident = {
   created_at: '2026-11-21T12:00:00Z', updated_at: '2026-11-21T12:00:00Z',
   alert_ids: [second.id], notes: [],
 }
+const emptyOverview = { total_alerts: 0, unreviewed_alerts: 0, active_incidents: 0, resolved_incidents: 0,
+  trend: Array.from({ length: 7 }, (_, i) => ({ start: new Date(Date.UTC(2026, 11, i + 1, 12)).toISOString(), count: 0 })),
+  recent_alerts: [] }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 
 beforeEach(() => { window.location.hash = '#overview' })
@@ -38,6 +41,7 @@ describe('dashboard', () => {
       }
       if (path === '/api/auth/logout') authenticated = false
       if (path.startsWith('/api/auth/')) return json({ required: true, authenticated })
+      if (path.startsWith('/api/overview?')) return json(emptyOverview)
       if (path.startsWith('/api/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     })
@@ -96,15 +100,29 @@ describe('dashboard', () => {
     }
   })
 
-  it('computes real alert totals and deduplicates linked investigations', () => {
-    render(<Overview alerts={[first, second, { ...second, id: 'third' }]} />)
+  it('shows the server summary without requesting alert pages', async () => {
+    const summary = { ...emptyOverview, total_alerts: 3, unreviewed_alerts: 1,
+      active_incidents: 1, recent_alerts: [first, second] }
+    const fetcher = vi.fn(async (path: string) => {
+      if (path === '/api/auth/session') return json({ required: false, authenticated: false })
+      if (path.startsWith('/api/overview?')) return json(summary)
+      return json({ status: 'ok', model_version: 'model-1' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<App />)
+    await screen.findByText('Total alerts')
+    const calls = fetcher.mock.calls.map(([path]) => path)
+    expect(calls.filter(path => path.startsWith('/api/overview?'))).toHaveLength(1)
+    expect(calls.some(path => path.startsWith('/api/alerts'))).toBe(false)
+    const query = new URL(calls.find(path => path.startsWith('/api/overview?'))!, 'http://localhost').searchParams
+    expect(query.getAll('day_start')).toHaveLength(8)
     expect(within(screen.getByText('Total alerts').closest('article')!).getByText('3')).toBeTruthy()
     expect(within(screen.getByText('Active incidents').closest('article')!).getByText('1')).toBeTruthy()
     expect(screen.getByRole('img', { name: '2 linked alerts and 1 unreviewed alerts' })).toBeTruthy()
   })
 
   it('shows an explicit empty state for an empty store', () => {
-    render(<Overview alerts={[]} />)
+    render(<Overview summary={emptyOverview} />)
     expect(screen.getByText('No alerts to show')).toBeTruthy()
   })
 
@@ -169,6 +187,7 @@ describe('dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/auth/session') return json({ required: false, authenticated: false })
       if (!online) throw new TypeError('Failed to fetch')
+      if (path.startsWith('/api/overview?')) return json(emptyOverview)
       if (path.includes('/alerts/page?')) return json({ alerts: [], next_cursor: null })
       return json({ status: 'ok', model_version: 'model-1' })
     }))

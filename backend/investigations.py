@@ -2,20 +2,22 @@
 
 import json
 from base64 import b64decode, urlsafe_b64encode
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import String, and_, cast, or_, select
+from pydantic import AwareDatetime
+from sqlalchemy import String, and_, case, cast, distinct, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from backend.batch_processing import predict_records, request_digest
 from backend.database import get_session
 from backend.investigation_schemas import (
     AlertCursor,
+    AlertDay,
     AlertInfo,
     AlertPage,
     AlertStatus,
@@ -25,6 +27,7 @@ from backend.investigation_schemas import (
     IncidentUpdate,
     NoteCreate,
     NoteInfo,
+    OverviewSummary,
 )
 from backend.models import Alert, AnalystNote, Incident, PredictionBatch
 from backend.request_limits import JSONRequestRoute
@@ -124,6 +127,74 @@ def alert_info(row):
         prediction_timestamp=timestamp,
         investigation_status=status or "unreviewed",
         incident_id=alert.incident_id,
+    )
+
+
+def overview_boundaries(day_start):
+    if day_start is None:
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        return [today + timedelta(days=i) for i in range(-6, 2)]
+    try:
+        bounds = [day.astimezone(UTC) for day in day_start]
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Invalid day boundary.") from None
+    for start, end in zip(bounds[:-1], bounds[1:], strict=True):
+        if not timedelta(hours=20) <= end - start <= timedelta(hours=28):
+            raise HTTPException(status_code=422, detail="Supply eight consecutive day boundaries.")
+    return bounds
+
+
+def overview_query(bounds):
+    timestamp = PredictionBatch.prediction_timestamp
+    totals = (
+        select(
+            func.count().label("total_alerts"),
+            func.count().filter(Alert.incident_id.is_(None)).label("unreviewed_alerts"),
+            func.count(distinct(case((Incident.status.in_(("open", "investigating")), Incident.id)))).label(
+                "active_incidents"
+            ),
+            func.count(distinct(case((Incident.status == "resolved", Incident.id)))).label("resolved_incidents"),
+        )
+        .select_from(Alert)
+        .outerjoin(Incident, Alert.incident_id == Incident.id)
+        .cte()
+    )
+    buckets = [
+        func.count().filter(and_(timestamp >= start, timestamp < end)).label(f"day_{index}")
+        for index, (start, end) in enumerate(zip(bounds[:-1], bounds[1:], strict=True))
+    ]
+    trend = (
+        select(*buckets)
+        .select_from(Alert)
+        .join(PredictionBatch, Alert.batch_id == PredictionBatch.id)
+        .where(timestamp >= bounds[0], timestamp < bounds[-1])
+        .cte()
+    )
+    recent = alert_query().order_by(timestamp.desc(), Alert.id).limit(5).cte()
+    recent_alert = aliased(Alert, recent)
+    # One statement keeps aggregates and the recent sample on the same database snapshot.
+    return (
+        select(*totals.c, *trend.c, recent_alert, recent.c.model_version, recent.c.prediction_timestamp, recent.c.status)
+        .select_from(totals.join(trend, true()).outerjoin(recent, true()))
+        .order_by(recent.c.prediction_timestamp.desc(), recent_alert.id)
+    )
+
+
+@router.get("/overview", response_model=OverviewSummary)
+def get_overview(
+    db: Database,
+    day_start: Annotated[list[AwareDatetime] | None, Query(min_length=8, max_length=8)] = None,
+):
+    bounds = overview_boundaries(day_start)
+    rows = db.execute(overview_query(bounds)).all()
+    metrics = rows[0]._mapping
+    return OverviewSummary(
+        total_alerts=metrics["total_alerts"],
+        unreviewed_alerts=metrics["unreviewed_alerts"],
+        active_incidents=metrics["active_incidents"],
+        resolved_incidents=metrics["resolved_incidents"],
+        trend=[AlertDay(start=start, count=metrics[f"day_{index}"]) for index, start in enumerate(bounds[:-1])],
+        recent_alerts=[alert_info(row[-4:]) for row in rows if row[-4] is not None],
     )
 
 

@@ -32,11 +32,11 @@ credentials are handled by FastAPI.
 
 ## Dashboard workflows
 
-- **Overview** derives totals, investigation coverage, and a seven-day
-  alert chart from the persisted alerts returned by FastAPI. The UI walks
-  the alert pages, since the API provides neither aggregate statistics nor
-  a separate incident-list endpoint.
-- **Alerts** searches and filters the retrieved alerts. Open a row to
+- **Overview** requests one database summary for totals, investigation
+  coverage, seven calendar days in the browser's time zone, and the five
+  newest alerts. It does not download alert pages to calculate the figures.
+- **Alerts** searches and filters the full queue on the server, loading up
+  to 50 matching rows at a time. Use **Load more** to continue. Open a row to
   retrieve its details from the alert endpoint. A detection remains a
   suspected attack, and the detail view shows the model probability.
 - **Network Traffic** displays offline imports and incoming Zeek flows.

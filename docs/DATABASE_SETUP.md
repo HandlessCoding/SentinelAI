@@ -54,6 +54,7 @@ creating database records.
 | Endpoint | Behavior |
 |---|---|
 | `POST /analyze` | Score a batch of 1–100 prepared UNSW-NB15 records and atomically save the batch and its suspected-attack alerts |
+| `GET /overview` | Read alert totals, distinct active and resolved incidents linked to alerts, seven day buckets (including zeroes), and the five newest alerts. Optional repeated `day_start` supplies eight consecutive timezone-aware boundaries; without it, buckets use UTC. |
 | `GET /alerts` | List alerts, optionally filtered by `batch_id`, `status`, or `min_probability`. Use `limit` (1–100) and `offset` to page. |
 | `GET /alerts/page` | List alerts using a cursor. Optional `q` searches IDs, model versions, detection and status labels. Pass the returned `next_cursor` with the same filters and limit until it is null. Alerts inserted ahead of the cursor appear after refresh. This is not a frozen snapshot: inserts behind the cursor and status changes can affect later pages. |
 | `GET /alerts/{alert_id}` | Read an alert with its model version, attack probability, prediction time, batch reference, and investigation status |
@@ -63,7 +64,8 @@ creating database records.
 | `POST /incidents/{incident_id}/notes` | Append a note with an analyst name and note text |
 
 When upgrading the dashboard separately, update the backend first. The
-dashboard uses the cursor route; existing clients can keep using the offset route.
+dashboard uses the cursor and Overview summary routes; existing alert clients
+can keep using the offset route.
 
 Alerts are labeled `suspected_attack`. Each alert stores its zero-based
 record index and probability. Its batch stores the shared model version,

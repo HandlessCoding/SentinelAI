@@ -49,6 +49,20 @@ class AlertCursor(BaseModel):
     alert_id: UUID
 
 
+class AlertDay(BaseModel):
+    start: AwareDatetime
+    count: int
+
+
+class OverviewSummary(BaseModel):
+    total_alerts: int
+    unreviewed_alerts: int
+    active_incidents: int
+    resolved_incidents: int
+    trend: list[AlertDay]
+    recent_alerts: list[AlertInfo]
+
+
 class IncidentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
