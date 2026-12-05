@@ -30,6 +30,15 @@ MAX_LINE_BYTES = 64 * 1024
 MAX_BATCH_BYTES = 256 * 1024
 MAX_BATCH_ROWS = 128
 ANCHOR_BYTES = 256
+IDLE_DELAY_SECONDS = 1.0
+ACTIVE_DELAY_SECONDS = 0.05
+BACKLOG_DELAY_SECONDS = 0.005
+MAX_FAST_BACKLOG_BATCHES = 8
+
+
+class _BatchOutcome(NamedTuple):
+    consumed: int
+    active_backlog: bool
 
 
 @dataclass(frozen=True)
@@ -273,7 +282,12 @@ def consume(db, source, checkpoint, generation, *, retired, next_file, now):
 
 
 def ingest_batch(db, source):
-    """Commit a bounded file slice, its flow inserts and health as one transaction."""
+    """Commit a bounded file slice and return the number of bytes consumed."""
+    return _ingest_batch(db, source).consumed
+
+
+def _ingest_batch(db, source):
+    """Return pacing information only after the flow rows and checkpoint commit."""
     with db.begin(), ExitStack() as files:
         db.execute(text("SET LOCAL statement_timeout = '5s'"))
         register_source(db, source)
@@ -282,9 +296,15 @@ def ingest_batch(db, source):
         now = datetime.now(UTC)
         checkpoint.heartbeat_at = now
         try:
-            return consume_available(db, source, checkpoint, files, now)
+            consumed = consume_available(db, source, checkpoint, files, now)
         except OSError:
-            return stopped(checkpoint, "waiting", "source_read_failed")
+            consumed = stopped(checkpoint, "waiting", "source_read_failed")
+        active_backlog = (
+            source.kind == "connected_sensor"
+            and checkpoint.status == "ready"
+            and (checkpoint.backlog_bytes or 0) > 0
+        )
+        return _BatchOutcome(consumed, active_backlog)
 
 
 def consume_available(db, source, checkpoint, files, now):
@@ -318,14 +338,21 @@ def consume_available(db, source, checkpoint, files, now):
 
 def run_worker(engine, source, stop):
     """Process one configured source until shutdown, with a single batch in flight."""
+    fast_batches = 0
     while not stop.is_set():
         try:
             with Session(engine) as db:
-                consumed = ingest_batch(db, source)
+                outcome = _ingest_batch(db, source)
         except SQLAlchemyError:
             print("Zeek ingestion waiting for PostgreSQL. Check local database and migrations.", file=sys.stderr)
-            consumed = 0
-        stop.wait(0.05 if consumed else 1)
+            outcome = _BatchOutcome(0, False)
+        if outcome.consumed and outcome.active_backlog and fast_batches < MAX_FAST_BACKLOG_BATCHES:
+            fast_batches += 1
+            delay = BACKLOG_DELAY_SECONDS
+        else:
+            fast_batches = 0
+            delay = ACTIVE_DELAY_SECONDS if outcome.consumed else IDLE_DELAY_SECONDS
+        stop.wait(delay)
 
 
 def main(argv=None):

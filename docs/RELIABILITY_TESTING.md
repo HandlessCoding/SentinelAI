@@ -68,6 +68,30 @@ The original 100,000-row synthetic tier exceeded its 90-second drain observation
 
 Use synthetic fixtures, a database created for the test, explicit waits on committed observations, and controlled response failures. Save expected keys and counts, migration revision, test/browser versions, sanitized logs, and timing traces. The existing Chromium harness covers synthetic ingestion, pagination, and CSV retry. Python tests cover worker recovery. Use the acceptance cases above to track additional browser coverage and separately authorized pilot checks. [Existing Python integration cases](../tests/test_zeek_stream.py) · [Existing browser-component cases](../frontend/src/reliability.test.tsx)
 
+### Continuous worker batch pacing
+
+The worker uses its committed source-health result to choose the delay for the next
+transaction. A connected-sensor source in `ready` status may use a 5 ms pause
+when it just advanced and still has unread bytes. After eight consecutive short
+pauses it uses the usual 50 ms pause once. Other productive batches, including
+recorded replay and a pending rotation, retain 50 ms. No byte progress or an
+unsuccessful database transaction retains the 1 s delay. An unfinished line can
+produce one short follow-up after earlier progress, but retries without progress
+use the normal idle delay. The decision adds no database query and does not
+change transaction boundaries, batch sizes, checkpoints, or flow keys.
+
+Worker-loop tests verify the delays without depending on the clock and read the
+committed data from a separate session. The synthetic 50 ms versus 5 ms
+diagnostic justified testing backlog-aware pacing, not lowering the idle delay.
+In the synthetic lab, the implemented policy lowered one 25,000-line burst
+from 35.29 s to 25.82 s (+36.7% committed throughput). Two 10,000-line
+pairs showed a median gain of 29.4%. In one 200-input-lines/s synthetic window
+per version, p95 time to an independently observed commit was 1.09 s before
+and 1.12 s after; max was 1.20 s after. The same records and final offsets
+committed in each pair. These short Debian 13/PostgreSQL 17.12 runs do not
+verify live capacity or multi-source database load. Keep the separate G37
+normal-load, recovery, and resource criteria.
+
 ### Reproducible benchmark baseline
 
 - Pin the commit, migration revision, runtime and PostgreSQL versions, host resource limits, input seed, ingestion options, page sizes, and table cardinalities. Record warm-up, startup, and steady-state windows. Run at least five matched iterations on the same runner configuration, each with isolated database state.
