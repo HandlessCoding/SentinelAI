@@ -1,7 +1,7 @@
 import { ClipboardList, Download, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type Alert, type Incident, type IncidentFilter, type IncidentPage, type IncidentStatus } from './api'
-import { dateTime, message, percentage, shortId, State, Status, statuses, useResource } from './shared'
+import { dateTime, message, percentage, shortId, State, Status, statuses, useCursorPages, useResource } from './shared'
 
 function downloadIncidentReport(incident: Incident) {
   const report = {
@@ -135,43 +135,18 @@ function NotePanel({ incident, change }: { incident: Incident; change: () => voi
 function IncidentQueueRows({ first, filter, selected, mode }: {
   first: IncidentPage; filter: IncidentFilter; selected?: string; mode: 'incidents' | 'notes'
 }) {
-  const [more, setMore] = useState<IncidentPage>()
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
-  const request = useRef<AbortController | null>(null)
-  const seen = useRef(new Set<string>())
-  const page = more ?? first
-  useEffect(() => () => request.current?.abort(), [])
+  const { rows, cursor, pending, error, loadMore } = useCursorPages(
+    first.incidents,
+    first.next_cursor,
+    async (cursor, signal) => {
+      const page = await api.incidentPage(filter, cursor, signal)
+      return { rows: page.incidents, cursor: page.next_cursor }
+    },
+    'Incident pages stopped advancing. Refresh to try again.',
+  )
 
-  async function loadMore(cursor: string) {
-    if (request.current) return
-    const controller = new AbortController()
-    request.current = controller
-    setPending(true)
-    setError(undefined)
-    try {
-      const next = await api.incidentPage(filter, cursor, controller.signal)
-      if (controller.signal.aborted) return
-      if (next.next_cursor === cursor || (next.next_cursor && seen.current.has(next.next_cursor))) {
-        throw new Error('Incident pages stopped advancing. Refresh to try again.')
-      }
-      seen.current.add(cursor)
-      setMore(previous => {
-        const rows = new Map((previous ?? first).incidents.map(item => [item.id, item]))
-        for (const item of next.incidents) rows.set(item.id, item)
-        return { incidents: [...rows.values()], next_cursor: next.next_cursor }
-      })
-    } catch (reason) {
-      if (!controller.signal.aborted) setError(message(reason))
-    } finally {
-      request.current = null
-      if (!controller.signal.aborted) setPending(false)
-    }
-  }
-
-  const cursor = page.next_cursor
   return <>
-    {page.incidents.length ? <ul className="case-items">{page.incidents.map(item => <li key={item.id}>
+    {rows.length ? <ul className="case-items">{rows.map(item => <li key={item.id}>
       <a href={'#' + mode + '/' + item.id} aria-current={selected === item.id ? 'true' : undefined}>
         <FileSearch size={19} /><span><strong>{item.title}</strong><small>#{shortId(item.id)}</small><Status status={item.status} /></span>
       </a>

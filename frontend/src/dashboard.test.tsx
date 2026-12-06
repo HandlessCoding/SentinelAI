@@ -213,6 +213,23 @@ describe('dashboard', () => {
     expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/alerts/page?limit=50&q=batch-found&status=open')
   })
 
+  it('rejects a cursor cycle and deduplicates overlapping alert pages', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      const cursor = new URL(path, 'http://localhost').searchParams.get('cursor')
+      if (cursor === 'third') return json({ alerts: [], next_cursor: 'second' })
+      if (cursor === 'second') return json({ alerts: [first, second], next_cursor: 'third' })
+      return json({ alerts: [first], next_cursor: 'second' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<Alerts revision={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('2 alerts loaded')).toBeTruthy()
+    expect(screen.getAllByText('#A0000001')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('Alert pages stopped advancing. Refresh to try again.')).toBeTruthy()
+    expect(screen.getByText('2 alerts loaded')).toBeTruthy()
+  })
+
   it('ignores a late alert page after changing filters', async () => {
     let finish = (_response: Response) => {}
     let previous: AbortSignal | null | undefined
