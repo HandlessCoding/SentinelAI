@@ -22,6 +22,10 @@
   stable cursors and loads further pages on demand. Neither changes detection.
   [Local queue benchmark](OVERVIEW_BENCHMARK.md)
   [Dashboard workflows](DASHBOARD_SETUP.md#dashboard-workflows)
+- New supported alerts persist score explanations. A signed-in dashboard check
+  confirmed an explanation is available on a new alert; older alerts show
+  **Explanation unavailable** and are not backfilled. Scores and thresholds
+  are unchanged. [Design decision](adr/0003-persist-alert-explanation-summaries.md)
 
 ## Current milestone and next step
 
@@ -135,16 +139,13 @@ or integrating it into the dashboard. [Capture evaluation gates](research/level-
 
 ### Next development milestones
 
-1. Verify and review alert explanation summaries for newly scored alerts.
-   Existing alerts are not backfilled; scores and thresholds stay unchanged.
-   [Design decision](adr/0003-persist-alert-explanation-summaries.md)
-2. Keep the [Rust Zeek parser](RUST_ZEEK_PARSER.md) offline-only. The standalone
+1. Keep the [Rust Zeek parser](RUST_ZEEK_PARSER.md) offline-only. The standalone
    synthetic parser benchmark does not measure end-to-end ingestion. A separate
    synthetic Python pipeline diagnostic estimated only about 4.4% throughput
    headroom from removing all measured row preparation, below the 20% target
    for a lab adapter. No adapter was built. Revisit only if a representative
    workload shows parsing is a bottleneck.
-3. Resume multiclass work only after verifying independently labeled flow data,
+2. Resume multiclass work only after verifying independently labeled flow data,
    sufficient class support, and independent evaluation splits. Keep the binary
    detector and its frozen evaluation separate.
 

@@ -41,8 +41,7 @@ credentials are handled by FastAPI.
   this score?** to see factors that raised or lowered a new alert's model
   score. Older alerts and unsupported explanations display **Explanation
   unavailable**. An explanation describes the score, not proof or cause of
-  an attack. A detection remains a
-  suspected attack, and the detail view shows the model probability.
+  an attack. The detail view shows the model probability for the suspected attack.
 - **Network Traffic** displays offline imports and incoming Zeek flows.
   Recent activity, protocol counts, source health, and the first connection
   page refresh every five seconds in live view. **Next** and **Previous** use
@@ -65,9 +64,8 @@ credentials are handled by FastAPI.
   open a case. Refresh to see cases that moved while you were paging.
   Select **New incident** to enter a title and link unassigned alerts, or
   open an existing case to edit its title, description, or status.
-- **Analyst Notes** uses the same queue and displays the selected incident's notes and accepts an
-  analyst name and note. The analyst name is entered by the user in this
-  local workflow.
+- **Analyst Notes** uses the same queue. Open an incident to read its notes
+  or add a note. In the local workflow, enter your analyst name with the note.
 - **Analyze** offers **Manual JSON** and **CSV upload**. Manual JSON accepts
   pasted or imported JSON as either a `records` object or an array containing
   up to 2,500 prepared UNSW-NB15 records and 2 MiB. Requests are split into
