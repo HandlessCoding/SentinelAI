@@ -25,7 +25,7 @@ from test_local_auth import ORIGIN, PASSWORD, password_verifier
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = "0006_alert_explanations"
+REVISION = "0007_upload_checkpoint"
 
 
 class PostgreSQLSchemaTestCase(unittest.TestCase):

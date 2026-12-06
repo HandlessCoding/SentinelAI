@@ -3,7 +3,13 @@ import { api, ApiError } from './api'
 import { message, useResource } from './shared'
 import { fingerprintCsv, streamCsvChunks } from './streamCsvChunks'
 
-const storageKey = 'sentinelai:active-upload'
+// Only for viewing completed results again; the upload slot lives on the server.
+const resultStorageKey = 'sentinelai:upload-result'
+
+function rememberUpload(id: string) {
+  if (id) window.localStorage.setItem(resultStorageKey, id)
+  else window.localStorage.removeItem(resultStorageKey)
+}
 
 async function sendChunk(id: string, ordinal: number, csv: string, signal: AbortSignal) {
   for (let attempts = 0; ; attempts++) {
@@ -18,78 +24,118 @@ async function sendChunk(id: string, ordinal: number, csv: string, signal: Abort
   }
 }
 
+export async function uploadFromCheckpoint(file: File, id: string, signal: AbortSignal, ready: () => void) {
+  const fingerprint = await fingerprintCsv(file, signal)
+  const checkpoint = await api.createUpload(id, fingerprint, signal)
+  if (checkpoint.status !== 'uploading') return
+  ready()
+  let ordinal = 0
+  let prefixRecords = 0
+  for await (const { csv, recordCount } of streamCsvChunks(file, signal, checkpoint.chunk_byte_limit)) {
+    signal.throwIfAborted()
+    if (++ordinal > checkpoint.chunk_count) {
+      await sendChunk(id, ordinal, csv, signal)
+    } else {
+      // Verify the saved boundary without re-sending the original prefix.
+      prefixRecords += recordCount
+      if (ordinal === checkpoint.chunk_count && prefixRecords !== checkpoint.record_count) {
+        throw new Error('The saved upload does not match this CSV chunk layout. No new chunks were sent.')
+      }
+    }
+  }
+  if (ordinal < checkpoint.chunk_count) throw new Error('The CSV ends before its saved upload checkpoint.')
+  if (!ordinal) throw new Error('Include at least one record below the header.')
+  await api.sealUpload(id, ordinal, signal)
+}
+
 export function ResumableCsv() {
-  const [job, setJob] = useState(() => window.localStorage.getItem(storageKey) ?? '')
-  const [phase, setPhase] = useState<'idle' | 'fingerprint' | 'upload'>('idle')
-  const busy = phase !== 'idle'
-  const [retrying, setRetrying] = useState(false)
-  const [error, setError] = useState('')
+  const [selectedJob, setSelectedJob] = useState(() => window.localStorage.getItem(resultStorageKey) ?? '')
+  const [revision, refresh] = useState(0)
+  const active = useResource(api.activeUpload, 1500, revision, false)
+  const job = selectedJob || active.value?.job_id || ''
   const [chunk, selectChunk] = useState(1)
+  const { progress, result } = useUploadResources(job, chunk)
+  const actions = useUploadActions(job, id => {
+    rememberUpload(id)
+    setSelectedJob(id)
+  }, () => {
+    selectChunk(1)
+    refresh(value => value + 1)
+  })
+  const current = progress.value
+  const notice = [actions.error, progress.error, active.error].find(Boolean)
+  return <section className="panel">
+    <h2>Resumable CSV analysis</h2>
+    <p>Only one upload can be unfinished. Pick the same CSV to resume or discard the upload to start over.</p>
+    <UploadControls current={current ?? active.value} waiting={active.loading && !job} actions={actions} />
+    <UploadNotice notice={notice} savedJob={selectedJob} progressError={progress.error} dismiss={actions.dismiss} />
+    {current && <UploadProgress current={current} chunk={chunk} selectChunk={selectChunk}
+      retry={actions.retry} retrying={actions.phase !== 'idle'} />}
+    {result.value && <UploadResult value={result.value} />}
+  </section>
+}
+
+function UploadNotice({ notice, savedJob, progressError, dismiss }: {
+  notice?: string; savedJob: string; progressError?: string; dismiss: () => void
+}) {
+  return <>
+    {notice && <p role="alert">{notice}</p>}
+    {savedJob && progressError && <button type="button" onClick={dismiss}>Close saved upload view</button>}
+  </>
+}
+
+function useUploadActions(job: string, selectJob: (job: string) => void, refresh: () => void) {
+  const [phase, setPhase] = useState<'idle' | 'fingerprint' | 'upload' | 'discard' | 'retry'>('idle')
+  const [error, setError] = useState('')
   const operation = useRef<AbortController | null>(null)
   useEffect(() => () => operation.current?.abort(), [])
 
-  const { progress, result } = useUploadResources(job, chunk)
-
-  async function upload(file: File) {
+  async function run(action: (signal: AbortSignal) => Promise<void>, next: typeof phase) {
     if (operation.current) return
-    if (!file.size || !file.name.toLowerCase().endsWith('.csv')) {
-      setError('Choose a nonempty CSV file.')
-      return
-    }
     const controller = new AbortController()
     operation.current = controller
-    const signal = controller.signal
-    const id = job || crypto.randomUUID()
-    window.localStorage.setItem(storageKey, id)
-    setJob(id)
-    setPhase('fingerprint')
+    setPhase(next)
     setError('')
-    let ordinal = 0
-    try {
-      const fingerprint = await fingerprintCsv(file, signal)
-      await api.createUpload(id, fingerprint, signal)
-      setPhase('upload')
-      for await (const csv of streamCsvChunks(file, signal)) {
-        signal.throwIfAborted()
-        await sendChunk(id, ++ordinal, csv, signal)
-      }
-      if (!ordinal) throw new Error('Include at least one record below the header.')
-      await api.sealUpload(id, ordinal, signal)
-    } catch (failure) {
-      if (!signal.aborted) setError(message(failure))
-    } finally {
+    try { await action(controller.signal) }
+    catch (failure) { if (!controller.signal.aborted) setError(message(failure)) }
+    finally {
       operation.current = null
       setPhase('idle')
     }
   }
 
-  async function retry(ordinal: number) {
-    setRetrying(true)
-    setError('')
-    try { await api.retryUploadChunk(job, ordinal) }
-    catch (failure) { setError(message(failure)) }
-    finally { setRetrying(false) }
+  function upload(file: File) {
+    if (!file.size || !file.name.toLowerCase().endsWith('.csv')) {
+      setError('Choose a nonempty CSV file.')
+      return
+    }
+    const id = job || crypto.randomUUID()
+    void run(signal => uploadFromCheckpoint(file, id, signal, () => {
+      selectJob(id)
+      setPhase('upload')
+    }), 'fingerprint')
   }
 
-  const current = progress.value
-  const alert = error || progress.error
-  const canForget = !!job && !busy
-  return <section className="panel">
-    <h2>Resumable CSV analysis</h2>
-    <p>Upload a prepared CSV. To resume, choose the same file again.</p>
-    <UploadControls phase={phase} busy={busy} canForget={canForget} sealed={current?.status === 'sealed'}
-      upload={upload} pause={() => operation.current?.abort()} forget={() => {
-        window.localStorage.removeItem(storageKey)
-        setJob('')
-        selectChunk(1)
-        setError('')
-      }} />
-    {alert && <p role="alert">{alert}</p>}
-    {current && <UploadProgress current={current} chunk={chunk} selectChunk={selectChunk} retry={retry} retrying={retrying} />}
-    {result.value && <UploadResult value={result.value} />}
-  </section>
-}
+  function dismiss() {
+    selectJob('')
+    setError('')
+    refresh()
+  }
 
+  function discard() {
+    if (!window.confirm('Discard unscored data from this upload? Saved findings and the original CSV are kept.')) return
+    void run(async signal => {
+      await api.discardUpload(job, signal)
+      selectJob(job)
+      refresh()
+    }, 'discard')
+  }
+  return {
+    error, phase, upload, discard, dismiss,
+    pause: () => operation.current?.abort(),
+    retry: (ordinal: number) => run(async signal => { await api.retryUploadChunk(job, ordinal, signal) }, 'retry'),
+  }
+}
 
 function UploadProgress({ current, chunk, selectChunk, retry, retrying }: {
   current: Awaited<ReturnType<typeof api.uploadProgress>>; chunk: number; selectChunk: (ordinal: number) => void
@@ -97,7 +143,9 @@ function UploadProgress({ current, chunk, selectChunk, retry, retrying }: {
 }) {
   return <>
       <p role="status">{current.record_count.toLocaleString()} records uploaded · {current.scored_records.toLocaleString()} scored
-        {current.status === 'sealed' && ' · Upload complete'}</p>
+        {current.status === 'sealed' && ' · File received, scoring not finished'}
+        {current.status === 'complete' && ' · Upload complete'}
+        {current.status === 'discarded' && ' · Upload discarded'}</p>
       {current.failed_chunks.length > 0 && <ul aria-label="Failed chunks">
         {current.failed_chunks.map(ordinal => <li key={ordinal}>
           <button type="button" onClick={() => selectChunk(ordinal)}>Inspect failed chunk {ordinal}</button>{' '}
@@ -118,11 +166,25 @@ function UploadResult({ value }: { value: Awaited<ReturnType<typeof api.uploadCh
       {value.failure_code && <p>{value.failure_code === 'model_changed'
         ? 'The scoring model changed during this job.'
         : 'Scoring failed. You can retry this chunk.'}</p>}
-      {value.predictions && <p>{value.predictions.filter(prediction => prediction.label === 1).length} suspected attacks
-        across {value.record_count} scored records.</p>}
+      {value.predictions && <FlaggedResults predictions={value.predictions} recordCount={value.record_count} />}
     </div>
 }
 
+
+function FlaggedResults({ predictions, recordCount }: {
+  predictions: NonNullable<Awaited<ReturnType<typeof api.uploadChunkResult>>['predictions']>
+  recordCount: number
+}) {
+  const flagged = predictions.filter(prediction => prediction.label === 1)
+  return <>
+    <p>{flagged.length} suspected attacks across {recordCount} scored records.</p>
+    {flagged.some(prediction => prediction.record_number !== undefined) && <ul aria-label="Flagged CSV rows">
+      {flagged.map(prediction => prediction.record_number !== undefined && (
+        <li key={prediction.record_number}>Data row {prediction.record_number}</li>
+      ))}
+    </ul>}
+  </>
+}
 
 function useUploadResources(job: string, chunk: number) {
   const loadProgress = useCallback((signal: AbortSignal) => api.uploadProgress(job, signal), [job])
@@ -132,21 +194,39 @@ function useUploadResources(job: string, chunk: number) {
   return { progress, result }
 }
 
-function UploadControls({ phase, busy, canForget, sealed, upload, pause, forget }: {
-  phase: 'idle' | 'fingerprint' | 'upload'; busy: boolean; canForget: boolean; sealed: boolean
-  upload: (file: File) => Promise<void>; pause: () => void; forget: () => void
+function UploadControls({ current, waiting, actions }: {
+  current: Awaited<ReturnType<typeof api.activeUpload>> | undefined
+  waiting: boolean
+  actions: ReturnType<typeof useUploadActions>
 }) {
+  const { phase, upload } = actions
+  const busy = phase !== 'idle'
+  const available = !current || current.status === 'uploading'
   return <>
-    <label>Choose CSV file
-      <input type="file" accept=".csv,text/csv" disabled={busy || sealed}
+    {available && <label>Choose CSV file
+      <input type="file" accept=".csv,text/csv" disabled={busy || waiting}
         onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
-          if (file) void upload(file)
+          if (file) upload(file)
         }} />
-    </label>
+    </label>}
     {phase === 'fingerprint' && <p>Checking file identity before upload…</p>}
-    {busy && <button type="button" onClick={pause}>Pause upload</button>}
-    {canForget && <button type="button" onClick={forget}>Forget job on this browser</button>}
+    <UploadActions status={current?.status} actions={actions} />
   </>
+}
+
+function UploadActions({ status, actions }: {
+  status?: Awaited<ReturnType<typeof api.uploadProgress>>['status']
+  actions: ReturnType<typeof useUploadActions>
+}) {
+  const { phase, pause, discard, dismiss } = actions
+  if (phase === 'fingerprint' || phase === 'upload') {
+    return <button type="button" onClick={pause}>Pause upload</button>
+  }
+  const busy = phase !== 'idle'
+  if (status === 'complete' || status === 'discarded') {
+    return <button type="button" disabled={busy} onClick={dismiss}>Start another upload</button>
+  }
+  return status ? <button type="button" disabled={busy} onClick={discard}>Discard upload</button> : null
 }
