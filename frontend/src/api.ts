@@ -201,11 +201,15 @@ async function requestSession(path: string, options: RequestInit): Promise<Local
 
 export const batchBody = (records: NetworkRecord[]) => JSON.stringify({ records })
 
-export interface UploadProgress {
+export interface UploadSummary {
   job_id: string
-  status: 'uploading' | 'sealed'
+  status: 'uploading' | 'sealed' | 'complete' | 'discarded'
   chunk_count: number
   record_count: number
+  chunk_byte_limit: number
+}
+
+export interface UploadProgress extends UploadSummary {
   scored_records: number
   failed_chunks: number[]
   more_failures: boolean
@@ -218,7 +222,7 @@ export interface UploadChunkResult {
   status: 'queued' | 'running' | 'succeeded' | 'failed'
   model_version: string | null
   failure_code: string | null
-  predictions: PredictionBatch['predictions'] | null
+  predictions: (PredictionBatch['predictions'][number] & { record_number?: number })[] | null
 }
 
 const uploadPath = (id: string) => '/upload-jobs/' + encodeURIComponent(id)
@@ -282,8 +286,15 @@ export const api = {
   localSession: (signal?: AbortSignal) => requestSession('/auth/session', { signal }),
   signIn: (password: string) => requestSession('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
   signOut: () => requestSession('/auth/logout', { method: 'POST' }),
+  async activeUpload(signal: AbortSignal) {
+    return (await request<{ upload: UploadSummary | null }>('/upload-jobs/active', { signal })).upload
+  },
+  discardUpload: (id: string, signal: AbortSignal) =>
+    request<UploadSummary>(uploadPath(id) + '/discard', { method: 'POST', signal }),
   createUpload: (id: string, sourceDigest: string, signal: AbortSignal) =>
-    request(uploadPath(id), { method: 'PUT', body: JSON.stringify({ source_digest: sourceDigest }), signal }),
+    request<UploadSummary>(uploadPath(id), {
+      method: 'PUT', body: JSON.stringify({ source_digest: sourceDigest, csv_framing: 'v2' }), signal,
+    }),
   uploadChunk: (id: string, ordinal: number, csv: string, signal: AbortSignal) =>
     request(uploadPath(id) + '/csv-chunks/' + ordinal, {
       method: 'PUT', headers: { 'Content-Type': 'text/csv' }, body: csv, signal,
@@ -294,8 +305,8 @@ export const api = {
     request<UploadProgress>(uploadPath(id) + '/progress', { signal }),
   uploadChunkResult: (id: string, ordinal: number, signal: AbortSignal) =>
     request<UploadChunkResult>(uploadPath(id) + '/chunks/' + ordinal, { signal }),
-  retryUploadChunk: (id: string, ordinal: number) =>
-    request<UploadChunkResult>(uploadPath(id) + '/chunks/' + ordinal + '/retry', { method: 'POST' }),
+  retryUploadChunk: (id: string, ordinal: number, signal?: AbortSignal) =>
+    request<UploadChunkResult>(uploadPath(id) + '/chunks/' + ordinal + '/retry', { method: 'POST', signal }),
   health: (signal?: AbortSignal) => request<{ status: 'ok' }>('/health', { signal }),
   model: (signal?: AbortSignal) => request<ModelInfo>('/model/info', { signal }),
   trafficSummary: (signal?: AbortSignal) => request<TrafficSummary>('/traffic/summary', { signal }),
