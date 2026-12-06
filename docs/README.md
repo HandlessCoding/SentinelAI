@@ -31,6 +31,7 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Datasets and citations](DATASETS_AND_CITATIONS.md) | Release identities, research roles, publisher references, and usage rights |
 | [Status and roadmap](ROADMAP.md) | Implemented capabilities and next research work |
 | [Engineering review](G27_5_ENGINEERING_REVIEW.md) | Priorities, safe refactors, verification, and remaining debt |
+| [December 6 quality audit](QUALITY_AUDIT_2026-12-06.md) | Reviewed merge history, verified fixes, and remaining quality gates |
 | [Level 1 technical report](TECHNICAL_REPORT.md) | Academic methodology and system implementation |
 | [Project explanation](../PROJECT_EXPLANATION.md) | Beginner-friendly walkthrough |
 | [Presentation and demo](PRESENTATION_AND_DEMO.md) | Suggested graduation presentation and local demonstration |

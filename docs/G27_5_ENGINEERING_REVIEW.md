@@ -130,7 +130,7 @@ VM pair and observation point. A second environment is needed to assess
 coverage and feature stability. The available collection still lacks the
 independently reviewed positive runs and held-out cohorts required for fitting
 and evaluating a Level 2 model. The reserved benchmark remains sealed.
-[Proposed next experiment](ROADMAP.md#proposed-next-research-step)
+[Current research status and next steps](ROADMAP.md#deferred-research)
 
 A synthetic CI smoke job and a repository license decision would improve
 public reproducibility. Stable server-side alert pagination and a portable

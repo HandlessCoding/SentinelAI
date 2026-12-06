@@ -1,8 +1,8 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { AlertExplanation } from './AlertExplanation'
 import { api, type Alert, type AlertStatus, type OverviewSummary } from './api'
-import { dateTime, message, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
+import { dateTime, percentage, shortId, State, Status, statuses, useCursorPages, useDetailFocus, useResource } from './shared'
 
 export function AlertTable({ alerts }: { alerts: Alert[] }) {
   if (!alerts.length) return <State title="No alerts to show" />
@@ -82,51 +82,27 @@ export function Overview({ summary }: { summary: OverviewSummary }) {
 
 function AlertPages({ filters }: { filters: string }) {
   const [retry, setRetry] = useState(0)
-  const [more, setMore] = useState<{ alerts: Alert[]; next_cursor: string | null } | null>(null)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
-  const request = useRef<AbortController | null>(null)
-  const seen = useRef(new Set<string>())
   const load = useCallback((signal: AbortSignal) => api.alertPage(filters, null, signal), [filters])
   const first = useResource(load, undefined, retry)
-  const page = more ?? first.value
-  useEffect(() => () => request.current?.abort(), [])
-
-  async function loadMore(cursor: string) {
-    if (request.current) return
-    const controller = new AbortController()
-    request.current = controller
-    setPending(true)
-    setError(undefined)
-    try {
-      const next = await api.alertPage(filters, cursor, controller.signal)
-      if (controller.signal.aborted) return
-      if (next.next_cursor === cursor || (next.next_cursor && seen.current.has(next.next_cursor))) {
-        throw new Error('Alert pages stopped advancing. Refresh to try again.')
-      }
-      seen.current.add(cursor)
-      setMore(previous => {
-        const alerts = new Map((previous?.alerts ?? first.value?.alerts ?? []).map(alert => [alert.id, alert]))
-        for (const alert of next.alerts) alerts.set(alert.id, alert)
-        return { alerts: [...alerts.values()], next_cursor: next.next_cursor }
-      })
-    } catch (reason) {
-      if (!controller.signal.aborted) setError(message(reason))
-    } finally {
-      request.current = null
-      if (!controller.signal.aborted) setPending(false)
-    }
-  }
+  const initial = first.value ?? { alerts: [], next_cursor: null }
+  const { rows, cursor, pending, error, loadMore } = useCursorPages(
+    initial.alerts,
+    initial.next_cursor,
+    async (cursor, signal) => {
+      const page = await api.alertPage(filters, cursor, signal)
+      return { rows: page.alerts, cursor: page.next_cursor }
+    },
+    'Alert pages stopped advancing. Refresh to try again.',
+  )
 
   if (first.loading) return <State kind="loading" title="Loading alerts" />
   if (first.error) return <State kind="error" title="Could not load alerts" detail={first.error}>
     <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry</button>
   </State>
-  if (!page) return null
-  const cursor = page.next_cursor
+  if (!first.value) return null
   return <>
-    <p role="status">{page.alerts.length} {page.alerts.length === 1 ? 'alert' : 'alerts'} loaded</p>
-    <AlertTable alerts={page.alerts} />
+    <p role="status">{rows.length} {rows.length === 1 ? 'alert' : 'alerts'} loaded</p>
+    <AlertTable alerts={rows} />
     {error && <State kind="error" title="Could not load more alerts" detail={error} />}
     {cursor !== null && <button className="button secondary" disabled={pending} onClick={() => void loadMore(cursor)}>
       {pending ? 'Loading alerts…' : 'Load more'}
