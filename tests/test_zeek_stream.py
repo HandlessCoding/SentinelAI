@@ -74,6 +74,20 @@ class ZeekStreamTests(PostgreSQLSchemaTestCase):
         run_worker(self.engine, self.sensor if source is None else source, stop)
         self.assertEqual(observed, waits)
 
+    def test_inconsistent_batch_rolls_back_before_advancing_the_checkpoint(self):
+        self.path.write_bytes(record(1))
+        for batch, message in (
+            (([], -1, False), "invalid end offset"),
+            (([(0, None)] * (MAX_BATCH_ROWS + 1), 0, False), "too many records"),
+        ):
+            with self.subTest(message=message), patch("backend.zeek_stream.read_batch", return_value=batch):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    self.ingest()
+                self.assertEqual(self.count(ZeekStream), 0)
+                self.assertEqual(self.count(ZeekFlow), 0)
+        self.assertEqual(self.ingest(), len(record(1)))
+        self.assertEqual(self.count(ZeekFlow), 1)
+
     def test_worker_drains_backlog_with_a_periodic_full_pause(self):
         rows = [record(index) for index in range(11 * MAX_BATCH_ROWS)]
         self.path.write_bytes(b"".join(rows))

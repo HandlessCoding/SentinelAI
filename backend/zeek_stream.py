@@ -260,6 +260,11 @@ def consume(db, source, checkpoint, generation, *, retired, next_file, now):
     if size < offset or checkpoint_anchor(stream, offset) != checkpoint.anchor:
         return stopped(checkpoint, "blocked", "checkpoint_content_changed")
     records, end, discarding = read_batch(stream, offset, size, checkpoint.discarding, retired=retired)
+    # These are internal contracts; a violation must roll back, not advance the stream.
+    if not offset <= end <= min(size, offset + MAX_BATCH_BYTES):
+        raise RuntimeError("Zeek batch returned an invalid end offset")
+    if len(records) > MAX_BATCH_ROWS:
+        raise RuntimeError("Zeek batch returned too many records")
     anchor = checkpoint_anchor(stream, end)
     available = os.fstat(stream.fileno()).st_size
     if available < end or checkpoint_anchor(stream, offset) != checkpoint.anchor:

@@ -57,6 +57,14 @@ class KaggleIoT23AuditTests(unittest.TestCase):
         self.assertEqual(detail["issues"]["invalid_or_unset_counter_benign"], 1)
         self.assertTrue(report["requires_label_authority_and_capture_review"])
 
+    def test_missing_tuple_or_start_does_not_remove_valid_vector_support(self):
+        self.write(1, flow(ts="not-time", duration="1", **{"id.orig_h": "not-address"}))
+        detail = self.run_audit(Capture(1, "capture-a", "fit"))["captures"]["dataset1.csv"]
+        self.assertEqual(detail["issues"]["invalid_timestamp"], 1)
+        self.assertEqual(detail["issues"]["invalid_tuple"], 1)
+        self.assertIsNone(detail["first_start_unix_ns"])
+        self.assertEqual(detail["eligible_duration_required"], {"malicious": 1})
+
     def test_counts_overlap_without_treating_benign_as_verified(self):
         self.write(1, flow())
         self.write(2, flow(label="Benign", duration="1", **{
