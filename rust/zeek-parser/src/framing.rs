@@ -7,9 +7,16 @@ pub enum Frame<'a> {
     Rejected(&'static str),
 }
 
-#[derive(Default)]
 pub struct Framer {
     bytes: Vec<u8>,
+}
+
+impl Default for Framer {
+    fn default() -> Self {
+        Self {
+            bytes: Vec::with_capacity(LIMIT),
+        }
+    }
 }
 
 impl Framer {
@@ -50,6 +57,55 @@ impl Framer {
 mod tests {
     use super::*;
     use std::io::{BufReader, Read};
+
+    #[test]
+    fn reuses_reserved_capacity_across_exact_limit_and_oversized_lines() {
+        let source = io::repeat(b'x')
+            .take((LIMIT - 2) as u64)
+            .chain(&b"\r\n"[..])
+            .chain(io::repeat(b'x').take(LIMIT as u64))
+            .chain(&b"\n{}\n"[..]);
+        let mut reader = BufReader::with_capacity(113, source);
+        let mut framer = Framer::default();
+        let capacity = framer.bytes.capacity();
+        assert!(capacity >= LIMIT);
+        assert!(framer.bytes.is_empty());
+
+        match framer.next(&mut reader).unwrap() {
+            Some(Frame::Record(bytes)) => {
+                assert_eq!(bytes.len(), LIMIT);
+                assert!(bytes.ends_with(b"\r\n"));
+            }
+            _ => panic!("the 64 KiB line, including CRLF, must be accepted"),
+        }
+        assert_eq!(framer.bytes.capacity(), capacity);
+        assert!(matches!(
+            framer.next(&mut reader).unwrap(),
+            Some(Frame::Rejected("oversized_line"))
+        ));
+        assert!(framer.bytes.len() <= LIMIT);
+        assert_eq!(framer.bytes.capacity(), capacity);
+        assert!(matches!(
+            framer.next(&mut reader).unwrap(),
+            Some(Frame::Record(b"{}\n"))
+        ));
+        assert!(framer.next(&mut reader).unwrap().is_none());
+        assert_eq!(framer.bytes.capacity(), capacity);
+    }
+
+    #[test]
+    fn distinguishes_incomplete_and_oversized_lines_at_eof() {
+        for (len, expected) in [(LIMIT, "incomplete_line"), (LIMIT + 1, "oversized_line")] {
+            let source = io::repeat(b'x').take(len as u64);
+            let mut reader = BufReader::with_capacity(113, source);
+            let mut framer = Framer::default();
+            assert!(matches!(
+                framer.next(&mut reader).unwrap(),
+                Some(Frame::Rejected(reason)) if reason == expected
+            ));
+            assert!(framer.next(&mut reader).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn drains_oversized_input_without_retaining_it_and_continues() {
