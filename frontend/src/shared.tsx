@@ -2,8 +2,8 @@ import { AlertCircle, Inbox, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { AlertStatus } from './api'
 
-export function useResource<T>(load: ((signal: AbortSignal) => Promise<T>) | null, pollMs?: number, revision?: number) {
-  const [result, setResult] = useState<{ source: typeof load; value?: T; error?: string } | null>(null)
+export function useResource<T>(load: ((signal: AbortSignal) => Promise<T>) | null, pollMs?: number, revision?: number, retainOnRefresh = revision !== undefined) {
+  const [result, setResult] = useState<{ source: typeof load; revision?: number; value?: T; error?: string } | null>(null)
   useEffect(() => {
     if (!load) return
     const request = load
@@ -12,12 +12,12 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<T>) | nul
     async function run() {
       try {
         const value = await request(controller.signal)
-        if (!controller.signal.aborted) setResult({ source: load, value })
+        if (!controller.signal.aborted) setResult({ source: load, revision, value })
       } catch (error) {
         if (!controller.signal.aborted) {
           setResult(previous => ({
-            source: load, error: message(error),
-            value: revision !== undefined && previous?.source === load ? previous.value : undefined,
+            source: load, revision, error: message(error),
+            value: retainOnRefresh && previous?.source === load ? previous.value : undefined,
           }))
         }
       } finally {
@@ -29,8 +29,8 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<T>) | nul
       controller.abort()
       clearTimeout(timer)
     }
-  }, [load, pollMs, revision])
-  const active = result?.source === load ? result : null
+  }, [load, pollMs, revision, retainOnRefresh])
+  const active = result?.source === load && (retainOnRefresh || result.revision === revision) ? result : null
   return { value: active?.value, error: active?.error, loading: !!load && !active }
 }
 

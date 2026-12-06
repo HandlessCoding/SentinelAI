@@ -227,16 +227,7 @@ def stopped(checkpoint, status, error):
     return 0
 
 
-def consume(db, source, checkpoint, generation, *, retired, next_file, now):
-    stream, identity, size = generation
-    offset = checkpoint.byte_offset
-    if size < offset or checkpoint_anchor(stream, offset) != checkpoint.anchor:
-        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
-    records, end, discarding = read_batch(stream, offset, size, checkpoint.discarding, retired=retired)
-    anchor = checkpoint_anchor(stream, end)
-    available = os.fstat(stream.fileno()).st_size
-    if available < end or checkpoint_anchor(stream, offset) != checkpoint.anchor:
-        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+def _prepare_batch_rows(source, checkpoint, identity, records, now):
     if checkpoint.last_error != "rejected_record":
         checkpoint.last_error = None
     rows = []
@@ -249,14 +240,32 @@ def consume(db, source, checkpoint, generation, *, retired, next_file, now):
         except (ValueError, ArithmeticError, RecursionError):
             checkpoint.rejected_rows += 1
             checkpoint.last_error = "rejected_record"
-    inserted = 0
-    if rows:
-        inserted = len(db.scalars(insert(ZeekFlow).values(rows).on_conflict_do_nothing(
-            constraint="uq_zeek_flows_stream_key").returning(ZeekFlow.id)).all())
-        checkpoint.capture.flow_count += inserted
-        checkpoint.duplicate_rows += len(rows) - inserted
-        if inserted:
-            checkpoint.last_ingested_at = now
+    return rows
+
+
+def _insert_batch_rows(db, checkpoint, rows, now):
+    if not rows:
+        return
+    inserted = len(db.scalars(insert(ZeekFlow).values(rows).on_conflict_do_nothing(
+        constraint="uq_zeek_flows_stream_key").returning(ZeekFlow.id)).all())
+    checkpoint.capture.flow_count += inserted
+    checkpoint.duplicate_rows += len(rows) - inserted
+    if inserted:
+        checkpoint.last_ingested_at = now
+
+
+def consume(db, source, checkpoint, generation, *, retired, next_file, now):
+    stream, identity, size = generation
+    offset = checkpoint.byte_offset
+    if size < offset or checkpoint_anchor(stream, offset) != checkpoint.anchor:
+        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+    records, end, discarding = read_batch(stream, offset, size, checkpoint.discarding, retired=retired)
+    anchor = checkpoint_anchor(stream, end)
+    available = os.fstat(stream.fileno()).st_size
+    if available < end or checkpoint_anchor(stream, offset) != checkpoint.anchor:
+        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+    rows = _prepare_batch_rows(source, checkpoint, identity, records, now)
+    _insert_batch_rows(db, checkpoint, rows, now)
     checkpoint.file_identity, checkpoint.byte_offset, checkpoint.anchor = identity, end, anchor
     checkpoint.discarding = discarding
     # Recheck the names close to commit. If probing fails, still commit the
@@ -307,17 +316,21 @@ def _ingest_batch(db, source):
         return _BatchOutcome(consumed, active_backlog)
 
 
+def _consume_known_current(db, source, checkpoint, current, archive, now):
+    if archive is not None:
+        if archive.identity == checkpoint.file_identity:
+            return consume(db, source, checkpoint, archive, retired=True, next_file=None, now=now)
+        if archive.identity != checkpoint.last_drained_file:
+            return stopped(checkpoint, "blocked", "retained_archive_unacknowledged")
+    return consume(db, source, checkpoint, current, retired=False, next_file=None, now=now)
+
+
 def consume_available(db, source, checkpoint, files, now):
     current = open_log(source.path, files)
     known = checkpoint.file_identity
     archive = open_log(source.path.with_name(source.path.name + ".1"), files)
     if known is not None and current is not None and current.identity == known:
-        if archive is not None:
-            if archive.identity == known:
-                return consume(db, source, checkpoint, archive, retired=True, next_file=None, now=now)
-            if archive.identity != checkpoint.last_drained_file:
-                return stopped(checkpoint, "blocked", "retained_archive_unacknowledged")
-        return consume(db, source, checkpoint, current, retired=False, next_file=None, now=now)
+        return _consume_known_current(db, source, checkpoint, current, archive, now)
 
     if known is not None:
         if archive is None:

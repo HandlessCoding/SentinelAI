@@ -1,5 +1,5 @@
 import { ClipboardList, Download, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { api, type Alert, type Incident, type IncidentFilter, type IncidentPage, type IncidentStatus } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useCursorPages, useResource } from './shared'
 
@@ -27,12 +27,52 @@ function downloadIncidentReport(incident: Incident) {
   }
 }
 
+function IncidentStatusField({ status, setStatus }: {
+  status: IncidentStatus; setStatus: (status: IncidentStatus) => void
+}) {
+  return <label>Status<select value={status} onChange={event => setStatus(event.target.value as IncidentStatus)}>
+    {(['open', 'investigating', 'resolved'] as const).map(key => <option value={key} key={key}>{statuses[key]}</option>)}
+  </select></label>
+}
+
+function AlertPicker({ unassigned, selected, setSelected }: {
+  unassigned: Alert[]; selected: string[]; setSelected: Dispatch<SetStateAction<string[]>>
+}) {
+  return <fieldset>
+    <legend>Link unassigned alerts</legend>
+    {unassigned.length ? <div className="alert-picker">{unassigned.map(alert => <label key={alert.id} className="pick-row">
+      <input type="checkbox" checked={selected.includes(alert.id)}
+        disabled={selected.length >= 100 && !selected.includes(alert.id)}
+        onChange={event => setSelected(values => event.target.checked ? [...values, alert.id] : values.filter(id => id !== alert.id))} />
+      <span>Suspected attack <small>#{shortId(alert.id)}</small></span>
+      <strong>{percentage(alert.attack_probability)}</strong>
+    </label>)}</div> : <p className="muted">No unassigned alerts are available.</p>}
+  </fieldset>
+}
+
+function initialFields(incident?: Incident) {
+  return { title: incident?.title ?? '', description: incident?.description ?? '', status: incident?.status ?? 'open' }
+}
+
+function SaveIncidentFeedback({ error, saved, busy, canSubmit, submitLabel }: {
+  error: string; saved: boolean; busy: boolean; canSubmit: boolean; submitLabel: string
+}) {
+  return <>
+    {error && <p className="inline-error" role="alert">{error}</p>}
+    {saved && <p className="success" role="status">Incident updated.</p>}
+    <button className="button primary" disabled={busy || !canSubmit}>
+      {busy ? 'Saving.' : submitLabel}
+    </button>
+  </>
+}
+
 function IncidentForm({ unassigned, initialAlert, incident, change }: {
   unassigned: Alert[]; initialAlert?: string; incident?: Incident; change: () => void
 }) {
-  const [title, setTitle] = useState(incident?.title ?? '')
-  const [description, setDescription] = useState(incident?.description ?? '')
-  const [status, setStatus] = useState<IncidentStatus>(incident?.status ?? 'open')
+  const initial = initialFields(incident)
+  const [title, setTitle] = useState(initial.title)
+  const [description, setDescription] = useState(initial.description)
+  const [status, setStatus] = useState<IncidentStatus>(initial.status)
   const [selected, setSelected] = useState(() => unassigned.some(alert => alert.id === initialAlert) ? [initialAlert!] : [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -42,6 +82,11 @@ function IncidentForm({ unassigned, initialAlert, incident, change }: {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
+  async function create(details: { title: string; description: string | null }, routeAtSubmit: string) {
+    const result = await api.createIncident({ ...details, alert_ids: selected })
+    if (mounted.current && window.location.hash === routeAtSubmit) window.location.hash = 'incidents/' + result.id
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -59,8 +104,7 @@ function IncidentForm({ unassigned, initialAlert, incident, change }: {
         await api.updateIncident(incident.id, { ...details, status })
         if (mounted.current) setSaved(true)
       } else {
-        const result = await api.createIncident({ ...details, alert_ids: selected })
-        if (mounted.current && window.location.hash === routeAtSubmit) window.location.hash = 'incidents/' + result.id
+        await create(details, routeAtSubmit)
       }
       change()
     } catch (error) {
@@ -70,26 +114,15 @@ function IncidentForm({ unassigned, initialAlert, incident, change }: {
     }
   }
 
+  const creatingWithoutAlerts = !incident && unassigned.length === 0
+  const submitLabel = incident ? 'Save changes' : 'Create incident'
   return <form className="field-stack" onSubmit={save}>
     <label>Title<input value={title} onChange={event => setTitle(event.target.value)} maxLength={160} required /></label>
     <label>Description<textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={4000} rows={3} placeholder="Add investigation context" /></label>
-    {incident ? <label>Status<select value={status} onChange={event => setStatus(event.target.value as IncidentStatus)}>
-      {(['open', 'investigating', 'resolved'] as const).map(key => <option value={key} key={key}>{statuses[key]}</option>)}
-    </select></label> : <fieldset>
-      <legend>Link unassigned alerts</legend>
-      {unassigned.length ? <div className="alert-picker">{unassigned.map(alert => <label key={alert.id} className="pick-row">
-        <input type="checkbox" checked={selected.includes(alert.id)}
-          disabled={selected.length >= 100 && !selected.includes(alert.id)}
-          onChange={event => setSelected(values => event.target.checked ? [...values, alert.id] : values.filter(id => id !== alert.id))} />
-        <span>Suspected attack <small>#{shortId(alert.id)}</small></span>
-        <strong>{percentage(alert.attack_probability)}</strong>
-      </label>)}</div> : <p className="muted">No unassigned alerts are available.</p>}
-    </fieldset>}
-    {error && <p className="inline-error" role="alert">{error}</p>}
-    {saved && <p className="success" role="status">Incident updated.</p>}
-    <button className="button primary" disabled={busy || (!incident && !unassigned.length)}>
-      {busy ? 'Saving…' : incident ? 'Save changes' : 'Create incident'}
-    </button>
+    {incident
+      ? <IncidentStatusField status={status} setStatus={setStatus} />
+      : <AlertPicker unassigned={unassigned} selected={selected} setSelected={setSelected} />}
+    <SaveIncidentFeedback error={error} saved={saved} busy={busy} canSubmit={!creatingWithoutAlerts} submitLabel={submitLabel} />
   </form>
 }
 
@@ -176,6 +209,83 @@ function NewIncident({ initialAlert, revision, change }: {
   </>
 }
 
+type ViewMode = 'incidents' | 'notes'
+type Resource<T> = ReturnType<typeof useResource<T>>
+type IncidentList = Resource<{ version: number; page: IncidentPage }>
+
+function IncidentListPanel({ list, mode, filter, currentId, queueKey, onFilter, retry }: {
+  list: IncidentList; mode: ViewMode; filter: IncidentFilter; currentId?: string; queueKey: string
+  onFilter: (value: IncidentFilter) => void; retry: () => void
+}) {
+  return <section className="panel case-list">
+    <div className="panel-heading"><div><h2>Incident queue</h2><p>Most recently updated first</p></div></div>
+    <div className="case-action field-stack">
+      <label>Incident filter<select value={filter} onChange={event => onFilter(event.target.value as IncidentFilter)}>
+        <option value="active">Active (Open and Investigating)</option>
+        <option value="resolved">Resolved</option>
+        <option value="all">All incidents</option>
+      </select></label>
+      {mode === 'incidents' && <a className="button secondary" href="#incidents/new"><Plus size={17} />New incident</a>}
+    </div>
+    {list.loading && <State kind="loading" title="Loading incident queue" />}
+    {(list.error || list.value?.page.incomplete) && <State kind="error" title="Could not load the complete incident queue" detail={list.error}>
+      <button className="button secondary" onClick={retry}>Retry incident list</button>
+    </State>}
+    {list.value && <IncidentQueueRows key={queueKey} first={list.value.page}
+      filter={filter} selected={currentId} mode={mode} />}
+  </section>
+}
+
+function IncidentHeading({ incident, isNew, mode }: { incident?: Incident; isNew: boolean; mode: ViewMode }) {
+  return <div className="panel-heading">
+    <div><h2>{isNew ? 'New incident' : incident?.title ?? (mode === 'notes' ? 'Investigation notes' : 'Incident details')}</h2>
+      {incident && <p>#{shortId(incident.id)} · Updated {dateTime(incident.updated_at)}</p>}</div>
+    {incident && <Status status={incident.status} />}
+  </div>
+}
+
+function EditIncident({ incident, change }: { incident: Incident; change: () => void }) {
+  return <>
+    <IncidentForm key={incident.id + incident.updated_at} incident={incident} unassigned={[]} change={change} />
+    <div className="linked-alerts"><h3><ClipboardList size={18} /> Linked alerts</h3>
+      <div>{incident.alert_ids.map(id => <a className="button secondary" key={id} href={'#alerts/' + id}>#{shortId(id)}</a>)}
+        <a className="button secondary" href={'#notes/' + incident.id}>View notes</a>
+        <button type="button" className="button secondary" onClick={() => downloadIncidentReport(incident)}>
+          <Download size={17} />Download incident report
+        </button></div>
+    </div>
+  </>
+}
+
+function ExistingIncidentContent({ detail, mode, change, retry }: {
+  detail: Resource<Incident>; mode: ViewMode; change: () => void; retry: () => void
+}) {
+  const incident = detail.value
+  return <>
+    {incident && (mode === 'notes'
+      ? <NotePanel key={incident.id} incident={incident} change={change} />
+      : <EditIncident incident={incident} change={change} />)}
+    {detail.error && <State kind="error" title="Could not load incident" detail={detail.error}>
+      <button className="button secondary" onClick={retry}>Retry incident</button>
+    </State>}
+    {detail.loading && <State kind="loading" title="Loading incident details" />}
+  </>
+}
+
+function IncidentDetailPanel({ detail, selected, initialAlert, mode, revision, change, showEmpty, retry }: {
+  detail: Resource<Incident>; selected?: string; initialAlert?: string; mode: ViewMode; revision: number
+  change: () => void; showEmpty: boolean; retry: () => void
+}) {
+  const isNew = selected === 'new'
+  const incident = detail.value
+  return <section className="panel">
+    <IncidentHeading incident={incident} isNew={isNew} mode={mode} />
+    {isNew && mode === 'incidents' && <NewIncident key={initialAlert} initialAlert={initialAlert} revision={revision} change={change} />}
+    {!isNew && <ExistingIncidentContent detail={detail} mode={mode} change={change} retry={retry} />}
+    {showEmpty && !incident && <State title="Select an incident" detail="Choose an incident from the queue to view its details." />}
+  </section>
+}
+
 export function Investigations({ selected, initialAlert, mode, revision, change }: {
   selected?: string; initialAlert?: string; mode: 'incidents' | 'notes'; revision: number; change: () => void
 }) {
@@ -197,53 +307,13 @@ export function Investigations({ selected, initialAlert, mode, revision, change 
   const directId = currentId === 'new' ? undefined : currentId
   const loadDetail = useCallback((signal: AbortSignal) => api.incident(directId!, signal), [directId])
   const detail = useResource(directId ? loadDetail : null, undefined, revision + detailRetries)
-  const incident = detail.value
-
   return <div className="investigation-layout">
-    <section className="panel case-list">
-      <div className="panel-heading"><div><h2>Incident queue</h2><p>Most recently updated first</p></div></div>
-      <div className="case-action field-stack">
-        <label>Incident filter<select value={filter} onChange={event => {
-          setDefaultIncidentId(undefined)
-          setFilter(event.target.value as IncidentFilter)
-        }}>
-          <option value="active">Active (Open and Investigating)</option>
-          <option value="resolved">Resolved</option>
-          <option value="all">All incidents</option>
-        </select></label>
-        {mode === 'incidents' && <a className="button secondary" href="#incidents/new"><Plus size={17} />New incident</a>}
-      </div>
-      {list.loading && <State kind="loading" title="Loading incident queue" />}
-      {(list.error || list.value?.page.incomplete) && <State kind="error" title="Could not load the complete incident queue" detail={list.error}>
-        <button className="button secondary" onClick={() => setListRetries(value => value + 1)}>Retry incident list</button>
-      </State>}
-      {list.value && <IncidentQueueRows key={filter + ':' + revision + ':' + listRetries} first={list.value.page}
-        filter={filter} selected={currentId} mode={mode} />}
-    </section>
-    <section className="panel">
-      <div className="panel-heading">
-        <div><h2>{selected === 'new' ? 'New incident' : incident?.title ?? (mode === 'notes' ? 'Investigation notes' : 'Incident details')}</h2>
-          {incident && <p>#{shortId(incident.id)} · Updated {dateTime(incident.updated_at)}</p>}</div>
-        {incident && <Status status={incident.status} />}
-      </div>
-      {selected === 'new' && mode === 'incidents' && <NewIncident key={initialAlert} initialAlert={initialAlert} revision={revision} change={change} />}
-      {selected !== 'new' && incident && (mode === 'notes'
-        ? <NotePanel key={incident.id} incident={incident} change={change} />
-        : <>
-          <IncidentForm key={incident.id + incident.updated_at} incident={incident} unassigned={[]} change={change} />
-          <div className="linked-alerts"><h3><ClipboardList size={18} /> Linked alerts</h3>
-            <div>{incident.alert_ids.map(id => <a className="button secondary" key={id} href={'#alerts/' + id}>#{shortId(id)}</a>)}
-              <a className="button secondary" href={'#notes/' + incident.id}>View notes</a>
-              <button type="button" className="button secondary" onClick={() => downloadIncidentReport(incident)}>
-                <Download size={17} />Download incident report
-              </button></div>
-          </div>
-        </>)}
-      {selected !== 'new' && detail.error && <State kind="error" title="Could not load incident" detail={detail.error}>
-        <button className="button secondary" onClick={() => setDetailRetries(value => value + 1)}>Retry incident</button>
-      </State>}
-      {selected !== 'new' && detail.loading && <State kind="loading" title="Loading incident details" />}
-      {!currentId && list.value && !incident && <State title="Select an incident" detail="Choose an incident from the queue to view its details." />}
-    </section>
+    <IncidentListPanel list={list} mode={mode} filter={filter} currentId={currentId}
+      queueKey={filter + ':' + revision + ':' + listRetries}
+      onFilter={value => { setDefaultIncidentId(undefined); setFilter(value) }}
+      retry={() => setListRetries(value => value + 1)} />
+    <IncidentDetailPanel detail={detail} mode={mode} selected={selected} initialAlert={initialAlert}
+      revision={revision} change={change} showEmpty={!currentId && !!list.value}
+      retry={() => setDetailRetries(value => value + 1)} />
   </div>
 }

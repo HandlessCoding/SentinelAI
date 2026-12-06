@@ -109,6 +109,41 @@ describe('dashboard', () => {
     expect(screen.queryByRole('heading', { name: 'Security overview' })).toBeNull()
   })
 
+  it('keeps the incident edit form populated and retries a failed save with the same values', async () => {
+    const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/api/incidents?')) return json({ incidents: [incident], next_cursor: null })
+      if (init?.method === 'PATCH') return json({ detail: 'Could not save right now.' }, 503)
+      return json(incident)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const change = vi.fn()
+    render(<Investigations selected={incident.id} mode="incidents" revision={0} change={change} />)
+    const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Title' })
+    expect(title.value).toBe(incident.title)
+    const description = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' })
+    expect(description.value).toBe(incident.description)
+    const status = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Status' })
+    expect(status.value).toBe('open')
+    fireEvent.change(title, { target: { value: '  Checked incident  ' } })
+    fireEvent.change(description, { target: { value: '  ' } })
+    fireEvent.change(status, { target: { value: 'resolved' } })
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save changes' })
+    fireEvent.click(save)
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not save right now.')
+    expect(title.value).toBe('  Checked incident  ')
+    expect(change).not.toHaveBeenCalled()
+
+    fetcher.mockImplementation(async () => json({ ...incident, status: 'resolved' }))
+    fireEvent.click(save)
+    expect((await screen.findByRole('status')).textContent).toBe('Incident updated.')
+    expect(change).toHaveBeenCalledOnce()
+    const edits = fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    expect(edits.map(([path, init]) => [path, JSON.parse(String(init?.body))])).toEqual([
+      ['/api/incidents/incident-1', { title: 'Checked incident', description: null, status: 'resolved' }],
+      ['/api/incidents/incident-1', { title: 'Checked incident', description: null, status: 'resolved' }],
+    ])
+  })
+
   it('downloads only the approved incident report fields', async () => {
     const privateIncident: Incident = {
       ...incident,

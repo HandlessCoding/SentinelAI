@@ -124,8 +124,8 @@ export function Alerts({ selected, revision }: { selected?: string; revision: nu
   const [minimum, setMinimum] = useState('')
   const closeButton = useRef<HTMLAnchorElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
-  const loadDetail = useCallback((signal: AbortSignal) => api.alert(selected!, signal), [selected, revision])
-  const detail = useResource(selected ? loadDetail : null)
+  const loadDetail = useCallback((signal: AbortSignal) => api.alert(selected!, signal), [selected])
+  const detail = useResource(selected ? loadDetail : null, undefined, revision, false)
   useDetailFocus(selected, closeButton, searchInput)
   const filters = alertFilters(query, status, minimum)
   return <section className="panel">
