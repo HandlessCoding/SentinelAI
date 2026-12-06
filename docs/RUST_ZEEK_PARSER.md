@@ -37,11 +37,12 @@ flow caps them at signed BIGINT; match the stored-flow range. Emit nanoseconds
 and counters as decimal strings. Null, missing, and Zeek's dash do not become
 zero. Apply different timestamp precision and duration rounding rules.
 
-Input is capped at 64 KiB per complete line, including delimiters. An
-oversized line is discarded with bounded reads and one rejection. A trailing
-fragment in this finite stream is rejected, not held for completion as it
-would be in an active log. JSON parsing limits and the UTF-8-only restriction
-are prototype boundaries, not changes to Python decoding. No invalid record
+Input is capped at 64 KiB per complete line, including delimiters. The
+offline framer reserves its 64 KiB buffer at construction and reuses it
+between lines. An oversized line is discarded with bounded reads and one
+rejection. A trailing fragment in this finite stream is rejected, not held
+for completion as it would be in an active log. JSON parsing limits and the
+UTF-8-only restriction are prototype boundaries, not changes to Python decoding. No invalid record
 contents are echoed. Results do not include persisted source IDs, labels,
 rule outcomes, or checkpoint state. Retrieval, replay, deduplication,
 rotation and restart behavior remain entirely Python-owned.
