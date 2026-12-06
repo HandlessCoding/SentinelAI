@@ -137,12 +137,18 @@ hosted demo. In an isolated development instance, enable
 `python -m backend.upload_job_worker` against the same development database.
 
 The browser fingerprints the original file with bounded memory before sending
-it. The worker starts scoring as chunks arrive. Each request contains at most
-100 records and 2 MiB. To resume after an interruption, reopen the same browser
-and choose the original file. Previously accepted chunks are replayed by
-ordinal and content digest. Progress and individual chunk scores persist on
-the server. A failed chunk keeps its input so it can be retried separately.
-The prototype previews scores without creating alerts.
+it. The worker starts scoring as chunks arrive. New clients opt into 100 records
+and 10 MiB per CSV chunk; older jobs keep their saved 2 MiB framing. To resume,
+choose the same file. The browser checks the saved prefix's row count and sends
+only the remaining chunks. Pause keeps the one unfinished slot reserved until
+scoring completes or the analyst discards it.
+
+For an upgrade in a development instance, stop the old API and worker, apply
+migration `0007_upload_checkpoint`, then start the matching API and worker.
+Do not run mixed worker versions: the old worker uses a different lock order
+and does not update the new progress counters. On rollback, leave resumable
+uploads and the worker disabled until progress has been reconciled. Downgrading
+the schema does not restore discarded pending data or omitted unflagged results.
 
 Use synthetic data for this development mode. Deploying it on shared hosting
 requires a storage and retention policy, an operational worker deadline, and

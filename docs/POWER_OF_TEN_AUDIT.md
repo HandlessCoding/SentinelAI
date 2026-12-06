@@ -21,7 +21,7 @@ Production, model artifacts, and sealed evidence were not changed or run.
 | Rule | Evidence and judgment |
 | --- | --- |
 | 1. Simple control flow | No direct same-name bare-call candidates in the Python syntax-tree scan. Dynamic and indirect calls were not proven acyclic. Upload, inference and persistence are separate; that separation should survive cleanup. |
-| 2. Bounded work | JSON and normal CSV preview enforce byte and row budgets. Zeek reads bounded byte/row batches and polls with an explicit stop event. Resumable CSV keeps its existing per-request limits; the early-rejection change is held for Rule 2. Browser chunk retries have a fixed attempt budget. Background workers and file traversal are intentionally not fixed-duration; inspect cancellation and per-iteration work separately. |
+| 2. Bounded work | JSON and normal CSV preview enforce byte and row budgets. Zeek reads bounded byte/row batches and polls with an explicit stop event. Resumable CSV rejects a 101st row before batch validation and bounds each CSV chunk at 10 MiB. Browser chunk retries have a fixed attempt budget. Background workers and file traversal are intentionally not fixed-duration; inspect cancellation and per-iteration work separately. |
 | 3. Bounded memory | The browser reads blocks and upload chunks have byte and record ceilings. Python collections, browser objects, and the Rust framer's vector allocate at runtime; there is no literal post-initialization allocation ban or measured whole-process heap bound. |
 | 4. Short functions | The Python baseline contained 21 functions over 60 physical lines (10 in ML, two in tooling, three in tests, six in verification; none in the backend). This counts physical spans, not statements. No arbitrary language-wide line cap; split long functions when changing their behavior, not to achieve a number. |
 | 5. Meaningful invariants | API validation, model-shape checks, database constraints, and rollback tests enforce selected guarantees. No per-function assertion density target. Explicit input errors and invariant failures are preferable to blanket assertions. |
@@ -29,15 +29,17 @@ Production, model artifacts, and sealed evidence were not changed or run.
 | 7. Inputs and failure results | Prediction request shape, byte accounting, upload ordering, replay conflicts, score count, and persistence failures have explicit handling. PostgreSQL concurrency behavior is a separate test from SQLite route behavior. |
 | 8. Simple conditional compilation | No tracked C or C++ files in this source inventory. Runtime feature flags are the closest analogue: resumable uploads are opt-in and both authentication and lifecycle must be verified separately. Rust target/test attributes are not C preprocessor rules. |
 | 9. Restricted pointers | No tracked C or C++ targets for the literal rule. The tracked Rust parser forbids unsafe code; this is not a claim about transitive dependencies or the native Python model libraries. |
-| 10. Automated checks | CI has Python lint, scoped Pyright, frontend lint/type/build/tests, and a Rust workflow denying Clippy warnings. Existing frontend and complexity advisories prevent any repo-wide zero-warning claim. No checks were weakened. |
+| 10. Automated checks | CI has Python lint, scoped Pyright, frontend lint/type/build/tests, and a Rust workflow denying Clippy warnings. Previously advisory frontend warnings and backend complexity violations now block the relevant CI jobs. |
 
 ## Follow-up decisions
 
 - Preserve the large-file resumable workflow. The ordinary 2 MiB/2,500-row
   preview limit does not apply to a whole resumable job. Its requests are
-  bounded independently; stored results and the progress aggregate can still
-  grow with job history. A worker deadline, storage quota and retention
-  policy need a separate design and approval before shared hosting.
+  bounded independently. An instance-wide slot and the existing eight-chunk
+  backpressure bound temporary work, and the job stores its progress counters
+  without summing past chunks on each poll. Compact receipts and flagged
+  findings still grow with history. A worker deadline and an overall storage
+  quota would need a separate design and approval before shared hosting.
 - Browser legacy alert fallbacks can accumulate multiple pages. Replacing
   them with bounded paging affects older API compatibility; define the
   replacement and its regression test before removing that behavior.
@@ -70,7 +72,7 @@ Production, model artifacts, and sealed evidence were not changed or run.
 - Six long functions in frozen or benchmark-sensitive ML paths were left
   unchanged. The line-count guideline is a review prompt, not a reason to
   rewrite protected research.
-- Rule 2 changes are deferred. For rule 3, prior allocation is practical for
+- For rule 3, prior allocation is practical for
   an owned fixed-size buffer, for example the offline Rust framer's retained
   bytes. It does not remove later allocations from JSON decoding, model
   inference, Python objects, browsers, or third-party libraries. No allocator
@@ -83,6 +85,14 @@ evidence, timing, or lab isolation. Some React components, test cases and
 tooling functions also exceed the physical-span guide; the current frontend
 complexity gate passes without suppressions. No repo-wide assertion density
 claim is made.
+
+## Rule 2: resumable upload boundaries
+
+Resume starts after the highest committed ordinal; the browser verifies the
+original file and reads past saved chunks locally. No whole-file preview cap was
+added to resumable uploads. Completion includes scoring. Manual discard frees
+the slot and leaves saved findings alone. See [upload architecture](ARCHITECTURE.md#opt-in-resumable-csv-uploads)
+for the bounds and compatibility behavior.
 
 Check the pull request's test results for exact-head evidence. The local audit and
 refactors did not require production, model evaluation, or sealed benchmarks.

@@ -75,6 +75,27 @@ sequenceDiagram
 
 Saving calls `POST /analyze` with the prepared records. The API obtains its own inference results and writes the batch and its alerts in one transaction. It stores one suspected-attack alert per positive prediction. For the frozen model, a score strictly greater than `0.5` produces an attack prediction. PostgreSQL enforces key uniqueness, including when two requests arrive concurrently. The CSV client shares a byte-aware batch plan between scoring and saving. Each save commits independently, so a retry can recover receipts and continue with the remaining batches. [CSV batch plan](../frontend/src/csvBatches.ts) · [Investigation routes](../backend/investigations.py) · [Retry behavior](DASHBOARD_SETUP.md#upload-and-analyze-csv)
 
+### Opt-in resumable CSV uploads
+
+The authenticated, single-instance upload slot stays reserved while an upload is
+paused, receiving data, or waiting for scoring. The original file is selected
+again to resume. The client checks its fingerprint, re-reads it locally, and
+sends only chunks after PostgreSQL's last committed ordinal. A chunk and its
+checkpoint commit together; an exact retry remains idempotent. A completed
+upload releases the slot after sealing and scoring, not simply at end of upload.
+
+CSV chunks are bounded to 100 records and 10 MiB. The 2 MiB preview and JSON
+limits are independent. Clients explicitly opt into 10 MiB CSV framing on job
+creation; older clients' jobs retain their 2 MiB framing even when a newer client
+resumes them, so saved chunks are never renumbered. Backpressure allows at most eight
+queued or failed chunks. New jobs retain only flagged predictions (with source
+row numbers), compact chunk receipts and aggregate counts, not scored raw
+records or unflagged predictions. Those receipts support existing result lookups
+and idempotent requests; they are not replayed when resuming. Explicit discard
+removes only pending temporary data, preserves scored findings and never touches
+the original CSV. There is no automatic expiry or historical result rewrite.
+The flag remains off by default.
+
 ## Stored records
 
 | Entity | Purpose and relationships |
