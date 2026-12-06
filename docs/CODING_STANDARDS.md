@@ -54,23 +54,28 @@ npm.cmd run build
 npm.cmd audit --audit-level=high
 ```
 
-## Report-only checks and promotion
+## Required checks and advisory metrics
 
-| Check | Initial scope and promotion criteria |
-| --- | --- |
-| Pyright standard mode | Database, request limits, and batch processing. Require a zero-diagnostic baseline on Windows and Linux before enabling the CI gate. Assess additional files individually. |
-| Complexity | Report Python backend and TypeScript functions above 10. Start with 3 Python and 11 frontend functions above the threshold. Review each newly introduced or worsened breach. Gate zero new breaches once the baseline can distinguish individual functions across edits. |
-| React exhaustive dependencies | Report the 6 existing warnings where a revision intentionally changes a callback's identity to trigger a reload. Preserve refresh tests before tightening the rule. Gate zero new warnings after recording narrow, reviewed exceptions for intentional triggers. |
-| jscpd exact duplication | Report blocks of at least 6 lines and 50 tokens in the backend and frontend production sources. The initial scan found 0 clones in 23 files. After establishing comparable results on at least three matched CI runs, enforce zero new reviewed production clones using the same options and the base revision. |
-| Python dependency advisories | `pip-audit` reports on the installed dependency tree, including transitive releases. Review new reachable high-impact findings before merging changes that introduce them. Move to enforcement when advisory baseline and service reliability are established, with zero unreviewed high-impact findings. Record any temporary exception with an owner, rationale, and expiry. |
+Pull requests must pass the required checks against current main. The Python
+dependency audit checks the installed tree, including transitive dependencies,
+and fails on an advisory or an audit error. Pyright standard mode checks the
+database, request limits, and batch processing. Exact-duplication scanning
+allows no reported clones of at least 6 lines and 50 tokens in backend and
+frontend production sources. Benchmark setup and correctness assertions must
+pass; timings are observations, not pass/fail budgets.
 
-From the repository root after installing both dependency sets, run the Pyright
-and duplication probes locally using the lockfile tools.
+Complexity and React exhaustive-dependency warnings remain advisory. The
+existing React warnings include intentional reload triggers. Review new or
+worsened warnings; do not remove a trigger without verifying refresh behavior.
+Set a reviewed baseline before promoting these metrics to required checks.
 
-```powershell
+From the repository root after installing both dependency sets, run the scoped
+Pyright and duplication checks locally using the lockfile tools.
+
+~~~~powershell
 & .\frontend\node_modules\.bin\pyright.cmd --pythonpath .\.venv\Scripts\python.exe
-& .\frontend\node_modules\.bin\jscpd.cmd --min-lines 6 --min-tokens 50 --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**' --fail-on-empty --no-colors --no-tips backend frontend/src
-```
+& .\frontend\node_modules\.bin\jscpd.cmd --min-lines 6 --min-tokens 50 --threshold 0 --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**' --fail-on-empty --no-colors --no-tips backend frontend/src
+~~~~
 
 JavaScript advisory results at high or critical severity fail CI. The scanner
 reports lower severities for review. Gitleaks scans checked-out commit history,

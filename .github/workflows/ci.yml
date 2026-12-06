@@ -55,8 +55,7 @@ jobs:
           python -B -m unittest discover -s tools/herdr -v
       - name: Report backend complexity above 10
         run: python -m ruff check --select C901 --exit-zero backend
-      - name: Report Python advisories for installed dependencies
-        continue-on-error: true
+      - name: Check Python advisories for installed dependencies
         run: python -m pip_audit --progress-spinner off --timeout 15
       - name: Test Python and database migrations
         run: python -B -m unittest discover -s tests -v
@@ -77,10 +76,11 @@ jobs:
           SENTINELAI_G37_BROWSER: "1"
         run: python -B -m unittest discover -s tests -p test_g37_browser.py -v
   g37-benchmark:
+    # Keep the job name stable for the main ruleset. Timings are report-only;
+    # setup errors and failed correctness assertions must fail the check.
     name: G37 synthetic benchmark (report only)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    continue-on-error: true
     services:
       postgres:
         image: postgres:18.7-bookworm
@@ -150,21 +150,16 @@ jobs:
         run: npm test
       - name: Check TypeScript and build
         run: npm run build
-      - name: Report production Python and TypeScript duplication
-        continue-on-error: true
+      - name: Check production Python and TypeScript duplication
         working-directory: .
         run: >-
           frontend/node_modules/.bin/jscpd --min-lines 6 --min-tokens 50
           --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**'
-          --fail-on-empty --no-colors --no-tips backend frontend/src
+          --threshold 0 --fail-on-empty --no-colors --no-tips backend frontend/src
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        id: pyright-python
-        continue-on-error: true
         with:
           python-version: "3.12.3"
-      - name: Report Pyright diagnostics for selected backend modules
-        if: steps.pyright-python.outcome == 'success'
-        continue-on-error: true
+      - name: Check types for selected backend modules
         working-directory: .
         run: |
           python -m pip install --only-binary=:all: -r backend/requirements.txt -r ml/requirements-baseline.txt
