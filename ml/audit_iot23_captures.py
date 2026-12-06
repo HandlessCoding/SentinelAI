@@ -218,6 +218,32 @@ def add_keys(row, clock, missing, counters, suffix, label, quality):
     return None not in values and clock is not None and "uid" not in missing
 
 
+def _log_label(published_label, *, label_present, negative_evidence):
+    """Separate publisher labels from the audited verified-negative policy."""
+    token = published_label.casefold() if label_present else ""
+    label = None
+    if token == "malicious":
+        label = 1
+    if token == "benign" and negative_evidence:
+        label = 0
+    class_name = {0: "verified_benign", 1: "explicit_malicious"}.get(label)
+    class_name = class_name or ("unverified_benign" if token == "benign" else "unknown")
+    return label, class_name
+
+
+def _index_log_evidence(row, values, original_group, absent, counters, suffix, label, quality):
+    """Retain raw and scoped identities even when modeled flow keys are incomplete."""
+    try:
+        clock = nanoseconds(row["ts"])
+    except ValueError:
+        clock = None
+        quality["invalid_start_time"] += 1
+    counters["record"].add(framed_key(values) + suffix, label)
+    if "uid" not in absent:
+        counters["scoped_uid"].add(framed_key((original_group, row["uid"])) + suffix, label)
+    return clock, add_keys(row, clock, absent, counters, suffix, label, quality)
+
+
 def scan_log(path, capture, counters, index):
     with path.open("rb") as source:
         initial = file_identity(fstat(source.fileno()))
@@ -242,14 +268,9 @@ def scan_log(path, capture, counters, index):
             row = dict(zip(fields, values, strict=True))
             absent = {name for name, value in row.items() if value in markers}
             missing.update(absent)
-            token = row["label"].casefold() if "label" not in absent else ""
-            label = None
-            if token == "malicious":
-                label = 1
-            if token == "benign" and capture.negative_evidence:
-                label = 0
-            class_name = {0: "verified_benign", 1: "explicit_malicious"}.get(label)
-            class_name = class_name or ("unverified_benign" if token == "benign" else "unknown")
+            label, class_name = _log_label(
+                row["label"], label_present="label" not in absent, negative_evidence=capture.negative_evidence
+            )
             raw[row["label"]] += 1
             classes[class_name] += 1
             category = row[detailed] if detailed not in absent else "(unclassified)"
@@ -257,23 +278,20 @@ def scan_log(path, capture, counters, index):
                 categories[category] += 1
             protocols[row["proto"]] += 1
             protocols_by_class[class_name][row["proto"]] += 1
-            clock = None
-            try:
-                clock = nanoseconds(row["ts"])
-            except ValueError:
-                quality["invalid_start_time"] += 1
-            else:
+            clock, complete = _index_log_evidence(
+                row, values, capture.original_group, absent, counters, suffix, label, quality
+            )
+            if clock is not None:
                 first = clock if first is None else min(first, clock)
                 last = clock if last is None else max(last, clock)
-            counters["record"].add(framed_key(values) + suffix, label)
-            if "uid" not in absent:
-                counters["scoped_uid"].add(framed_key((capture.original_group, row["uid"])) + suffix, label)
-            if add_keys(row, clock, absent, counters, suffix, label, quality) and label is not None:
+            if complete and label is not None:
                 eligible[class_name] += 1
                 if label == 1:
                     eligible_categories[category] += 1
         if file_identity(fstat(stream.fileno())) != initial or file_identity(path.stat()) != initial:
             raise ValueError(f"{capture.capture_id} changed while scanning")
+    assert classes.total() + quality["malformed_width"] == quality["records"], "source row totals disagree"
+    assert classes.total() == raw.total(), "class policy lost a published label"
     return {
         "capture_id": capture.capture_id, "original_group": capture.original_group,
         "device_group": capture.device_group, "role": capture.role, "sha256": digest,

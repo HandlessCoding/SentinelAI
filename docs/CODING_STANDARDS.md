@@ -5,6 +5,48 @@ Preserve established serialized names, migrations, and research fingerprints.
 Keep review focused on correctness, recovery, compatibility, security, and
 testable behavior. Update this guide, the pins, and CI when the stack changes.
 
+## Power of Ten reliability principles
+
+Follow the applicable principles in Gerard Holzmann's
+[Power of Ten](https://spinroot.com/gerard/pdf/Power_of_Ten.pdf) for new or
+changed production code. The original rules target safety-critical C; this
+project does not claim literal compliance across Python, TypeScript and Rust.
+When a rule needs adaptation, document the reason, the actual guarantee, and
+the test or review that checks it. Do not claim a resource bound without
+identifying the unit being bounded.
+
+1. Prefer direct control flow; avoid recursion or hidden dispatch where they
+   make a boundary hard to verify.
+2. Bound work per request, chunk, transaction, and retry. Long-running
+   services need a clear stop condition and bounded units of work; note
+   what remains dependent on input size, I/O, or an operational deadline.
+3. Cap live buffers and collections at the point that retains data. Prefer
+   reuse and incremental processing. Runtime allocation is expected in the
+   current stacks; do not call a byte or row cap a heap bound.
+4. Keep functions small and focused. Treat roughly 60 lines as a review
+   trigger, not a mechanical limit across languages or layout styles.
+5. Check meaningful invariants and define the failure outcome. For
+   nontrivial functions, use the paper's two checks per function on average
+   as a review target, not a quota. Check independent assumptions when they
+   exist rather than duplicating checks. Use runtime checks for correctness
+   boundaries, not Python `assert` when the check must survive optimized
+   execution.
+6. Keep state in the smallest practical scope and make its owner clear.
+7. Validate inputs at the boundary and handle meaningful return values,
+   errors, cancellation, and partial failures.
+8. Keep macros and conditional code simple. Treat feature flags as distinct
+   supported paths and test the relevant enabled and disabled states.
+9. Avoid unnecessary low-level indirection and unsafe code. Review any
+   proposed unsafe or native boundary separately.
+10. Run the required compiler, lint, type, and test checks. Do not turn a
+    failing diagnostic into an advisory or weaken a required check to pass review.
+
+For ingest changes, test the bound and one over it, and verify cancellation
+or interruption if it can leave partial work. A bound on each resumable
+CSV request must not impose the ordinary preview's whole-file cap on the
+resumable workflow. See the [repository audit](POWER_OF_TEN_AUDIT.md) for
+current evidence and open deviations.
+
 ## Python
 
 Use Python 3.12 conventions, descriptive names, explicit error handling, and
