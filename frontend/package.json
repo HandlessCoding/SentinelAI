@@ -10,7 +10,7 @@
     "format:check": "prettier --check src/csvBatches.ts e2e/g37.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint": "eslint src vite.config.ts e2e"
+    "lint": "eslint --max-warnings 0 src vite.config.ts e2e"
   },
   "prettier": {
     "semi": false,

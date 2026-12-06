@@ -41,7 +41,7 @@ def _json_body_size(records):
     return len(body.encode("utf-8"))
 
 
-def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVPreview:
+def _decode_csv(payload: bytearray) -> str:
     try:
         text = payload.decode("utf-8-sig")
     except UnicodeError:
@@ -50,7 +50,11 @@ def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVP
         raise HTTPException(status_code=422, detail="The CSV is empty.")
     if "\x00" in text:
         raise HTTPException(status_code=422, detail="The CSV contains invalid null characters.")
+    return text
 
+
+def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVPreview:
+    text = _decode_csv(payload)
     columns = list(FEATURE_TYPES)
     records = []
     try:

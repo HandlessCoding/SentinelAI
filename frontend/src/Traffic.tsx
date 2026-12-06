@@ -1,6 +1,6 @@
 import { Activity, Network, ShieldAlert, X } from 'lucide-react'
-import { useCallback, useRef, useState, type FormEvent } from 'react'
-import { api, type TrafficDetail, type TrafficFlow, type TrafficMonitoring, type TrafficSource, type ZeekProtocol } from './api'
+import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { api, type TrafficDetail, type TrafficFlow, type TrafficMonitoring, type TrafficSource, type TrafficSummary, type ZeekProtocol } from './api'
 import { dateTime, shortId, State, useDetailFocus, useResource } from './shared'
 
 const PAGE_SIZE = 25
@@ -93,53 +93,119 @@ function Monitoring({ summary }: { summary: TrafficMonitoring }) {
   </section>
 }
 
+type Resource<T> = ReturnType<typeof useResource<T>>
+
+function SummaryPanel({ summary, refresh }: { summary: Resource<TrafficSummary>; refresh: () => void }) {
+  return <>
+    {summary.loading && <div className="panel"><State kind="loading" title="Loading traffic summary" /></div>}
+    {summary.error && <div className="panel"><State kind="error" title="Could not load traffic summary" detail={summary.error}>
+      <button className="button secondary" onClick={refresh}>Retry summary</button>
+    </State></div>}
+    {summary.value && <TrafficMetrics summary={summary.value} />}
+  </>
+}
+
+function TrafficMetrics({ summary }: { summary: TrafficSummary }) {
+  return <div className="metrics traffic-metrics">
+    <article className="panel metric"><div className="metric-top"><span>Stored flows</span><Activity size={18} /></div>
+      <strong>{summary.total_flows.toLocaleString()}</strong><small>All-time total at last refresh</small></article>
+    <article className="panel metric"><div className="metric-top"><span>Rule findings</span><ShieldAlert size={18} /></div>
+      <strong>{summary.finding_count.toLocaleString()}</strong><small>Connection signals for review</small></article>
+    <article className="panel metric"><div className="metric-top"><span>Protocol breakdown</span><Network size={18} /></div>
+      {summary.protocols.length ? <ul className="traffic-protocols">{summary.protocols.map(({ protocol, count }) =>
+        <li key={protocol}><span>{protocols[protocol]}</span><b>{count.toLocaleString()}</b></li>)}</ul> : <small>No observed protocols</small>}
+    </article>
+  </div>
+}
+
+function MonitoringPanel({ monitoring, refresh }: { monitoring: Resource<TrafficMonitoring>; refresh: () => void }) {
+  return <>
+    {monitoring.loading && <div className="panel"><State kind="loading" title="Loading ingestion health" /></div>}
+    {monitoring.error && <div className="panel"><State kind="error" title="Could not load ingestion health" detail={monitoring.error}>
+      <button className="button secondary" onClick={refresh}>Retry ingestion health</button>
+    </State></div>}
+    {monitoring.value && <Monitoring summary={monitoring.value} />}
+  </>
+}
+
+function FlowResults({ page, totalFlows, refresh }: {
+  page: Resource<FlowPage>; totalFlows?: number; refresh: () => void
+}) {
+  return <>
+    {page.loading && <State kind="loading" title="Loading flows" />}
+    {page.error && <State kind="error" title="Could not load flows" detail={page.error}>
+      <button className="button secondary" onClick={refresh}>Retry flows</button>
+    </State>}
+    {page.value && (page.value.flows.length ? <TrafficTable flows={page.value.flows} /> :
+      <State title="No flows to show" detail={totalFlows === 0 ? 'Import a reviewed Zeek capture to get started.' : 'Try a different filter.'} />)}
+  </>
+}
+
+type FlowPage = Awaited<ReturnType<typeof api.trafficFlows>>
+type Pages = { cursor: string | null; previous: string[] }
+const initialPages: Pages = { cursor: null, previous: [] }
+
+function FlowPagination({ pages, value, setPages }: {
+  pages: Pages; value?: FlowPage; setPages: (pages: Pages) => void
+}) {
+  const { cursor, previous } = pages
+  if (cursor === null && !value?.next_cursor) return null
+  return <div className="panel-heading">
+    <button className="button secondary" disabled={previous.length === 0}
+      onClick={() => setPages({ cursor: previous.at(-1) ?? null, previous: previous.slice(0, -1) })}>Previous</button>
+    <button className="button secondary" disabled={!value?.next_cursor}
+      onClick={() => {
+        if (value?.next_cursor) setPages({ cursor: value.next_cursor, previous: [...previous, value.page_cursor] })
+      }}>Next</button>
+    {cursor !== null && <button className="button secondary" onClick={() => setPages(initialPages)}>Resume live</button>}
+  </div>
+}
+
+function FlowDetailPane({ details, close, refresh }: {
+  details: Resource<TrafficDetail>; close: RefObject<HTMLAnchorElement | null>; refresh: () => void
+}) {
+  return <aside className="detail-pane" aria-label="Flow details" onKeyDown={event => {
+    if (event.key === 'Escape') window.location.hash = 'traffic'
+  }}>
+    <div className="panel-heading"><h2>Flow details</h2><a ref={close} className="icon-button" href="#traffic" aria-label="Close flow details"><X size={20} /></a></div>
+    {details.loading && <State kind="loading" title="Loading flow details" />}
+    {details.error && <State kind="error" title="Could not load flow" detail={details.error}>
+      <button className="button secondary" onClick={refresh}>Retry flow details</button>
+    </State>}
+    {details.value && <Details flow={details.value} />}
+  </aside>
+}
+
 export function Traffic({ selected, revision, refresh }: { selected?: string; revision: number; refresh: () => void }) {
   const [filters, setFilters] = useState({ protocol: '', capture_id: '', has_finding: '', source: '', order: '' })
-  const [pages, setPages] = useState<{ cursor: string | null; previous: string[] }>({ cursor: null, previous: [] })
-  const { cursor, previous } = pages
+  const [pages, setPages] = useState(initialPages)
+  const { cursor } = pages
   const close = useRef<HTMLAnchorElement>(null)
   const protocolFilter = useRef<HTMLSelectElement>(null)
-  const summary = useResource(useCallback((signal: AbortSignal) => api.trafficSummary(signal), [revision]))
-  const monitoring = useResource(useCallback((signal: AbortSignal) => api.trafficMonitoring(signal), [revision]), TRAFFIC_POLL_MS)
+  const summary = useResource(api.trafficSummary, undefined, revision, false)
+  const monitoring = useResource(api.trafficMonitoring, TRAFFIC_POLL_MS, revision, false)
   const page = useResource(useCallback((signal: AbortSignal) => {
     const query = new URLSearchParams({ limit: String(PAGE_SIZE), pagination: 'cursor' })
     if (cursor) query.set('cursor', cursor)
     for (const [name, value] of Object.entries(filters)) if (value) query.set(name, value)
     return api.trafficFlows(query, signal)
-  }, [filters, cursor, revision]), cursor === null ? TRAFFIC_POLL_MS : undefined)
-  const loadDetail = useCallback((signal: AbortSignal) => api.trafficFlow(selected!, signal), [selected, revision])
-  const details = useResource(selected ? loadDetail : null)
+  }, [filters, cursor]), cursor === null ? TRAFFIC_POLL_MS : undefined, revision, false)
+  const loadDetail = useCallback((signal: AbortSignal) => api.trafficFlow(selected!, signal), [selected])
+  const details = useResource(selected ? loadDetail : null, undefined, revision, false)
 
   useDetailFocus(selected, close, protocolFilter)
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    setPages({ cursor: null, previous: [] })
+    setPages(initialPages)
     setFilters({ protocol: String(fields.get('protocol')), capture_id: String(fields.get('capture_id')).trim(),
       has_finding: String(fields.get('has_finding')), source: String(fields.get('source')), order: String(fields.get('order')) })
   }
 
   return <>
-    {summary.loading && <div className="panel"><State kind="loading" title="Loading traffic summary" /></div>}
-    {summary.error && <div className="panel"><State kind="error" title="Could not load traffic summary" detail={summary.error}>
-      <button className="button secondary" onClick={refresh}>Retry summary</button>
-    </State></div>}
-    {summary.value && <div className="metrics traffic-metrics">
-      <article className="panel metric"><div className="metric-top"><span>Stored flows</span><Activity size={18} /></div>
-        <strong>{summary.value.total_flows.toLocaleString()}</strong><small>All-time total at last refresh</small></article>
-      <article className="panel metric"><div className="metric-top"><span>Rule findings</span><ShieldAlert size={18} /></div>
-        <strong>{summary.value.finding_count.toLocaleString()}</strong><small>Connection signals for review</small></article>
-      <article className="panel metric"><div className="metric-top"><span>Protocol breakdown</span><Network size={18} /></div>
-        {summary.value.protocols.length ? <ul className="traffic-protocols">{summary.value.protocols.map(({ protocol, count }) =>
-          <li key={protocol}><span>{protocols[protocol]}</span><b>{count.toLocaleString()}</b></li>)}</ul> : <small>No observed protocols</small>}
-      </article>
-    </div>}
-    {monitoring.loading && <div className="panel"><State kind="loading" title="Loading ingestion health" /></div>}
-    {monitoring.error && <div className="panel"><State kind="error" title="Could not load ingestion health" detail={monitoring.error}>
-      <button className="button secondary" onClick={refresh}>Retry ingestion health</button>
-    </State></div>}
-    {monitoring.value && <Monitoring summary={monitoring.value} />}
+    <SummaryPanel summary={summary} refresh={refresh} />
+    <MonitoringPanel monitoring={monitoring} refresh={refresh} />
     <section className="panel">
       <div className="panel-heading"><div><h2>Connections</h2><p>Reviewed ground truth comes from capture evidence.</p></div></div>
       <form className="filters" onSubmit={applyFilters}>
@@ -156,31 +222,9 @@ export function Traffic({ selected, revision, refresh }: { selected?: string; re
           <option value="ingested">Recently ingested</option></select></label>
         <button className="button secondary" type="submit">Apply filters</button>
       </form>
-      {page.loading && <State kind="loading" title="Loading flows" />}
-      {page.error && <State kind="error" title="Could not load flows" detail={page.error}>
-        <button className="button secondary" onClick={refresh}>Retry flows</button>
-      </State>}
-      {page.value && (page.value.flows.length ? <TrafficTable flows={page.value.flows} /> :
-        <State title="No flows to show" detail={summary.value?.total_flows === 0 ? 'Import a reviewed Zeek capture to get started.' : 'Try a different filter.'} />)}
-      {(cursor !== null || page.value?.next_cursor) && <div className="panel-heading">
-        <button className="button secondary" disabled={previous.length === 0}
-          onClick={() => setPages({ cursor: previous.at(-1) ?? null, previous: previous.slice(0, -1) })}>Previous</button>
-        <button className="button secondary" disabled={!page.value?.next_cursor}
-          onClick={() => {
-            if (page.value?.next_cursor) setPages({ cursor: page.value.next_cursor, previous: [...previous, page.value.page_cursor] })
-          }}>Next</button>
-        {cursor !== null && <button className="button secondary" onClick={() => setPages({ cursor: null, previous: [] })}>Resume live</button>}
-      </div>}
+      <FlowResults page={page} totalFlows={summary.value?.total_flows} refresh={refresh} />
+      <FlowPagination pages={pages} value={page.value} setPages={setPages} />
     </section>
-    {selected && <aside className="detail-pane" aria-label="Flow details" onKeyDown={event => {
-      if (event.key === 'Escape') window.location.hash = 'traffic'
-    }}>
-      <div className="panel-heading"><h2>Flow details</h2><a ref={close} className="icon-button" href="#traffic" aria-label="Close flow details"><X size={20} /></a></div>
-      {details.loading && <State kind="loading" title="Loading flow details" />}
-      {details.error && <State kind="error" title="Could not load flow" detail={details.error}>
-        <button className="button secondary" onClick={refresh}>Retry flow details</button>
-      </State>}
-      {details.value && <Details flow={details.value} />}
-    </aside>}
+    {selected && <FlowDetailPane details={details} close={close} refresh={refresh} />}
   </>
 }

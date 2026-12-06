@@ -21,7 +21,7 @@ edits. Treat any new enabled diagnostic as a failed check.
 & .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-dev.txt
 & .\.venv\Scripts\python.exe -m ruff check backend migrations ml tests verification tools/herdr
 & .\.venv\Scripts\python.exe -m ruff format --check backend/database.py tests/test_database.py
-& .\.venv\Scripts\python.exe -m ruff check --select C901 --exit-zero backend
+& .\.venv\Scripts\python.exe -m ruff check --select C901 backend
 & .\.venv\Scripts\python.exe -m pip_audit --progress-spinner off --timeout 15
 ```
 
@@ -51,10 +51,10 @@ npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
-npm.cmd audit --audit-level=high
+npm.cmd audit --audit-level=info
 ```
 
-## Required checks and advisory metrics
+## Required checks and benchmark observations
 
 Pull requests must pass the required checks against current main. The Python
 dependency audit checks the installed tree, including transitive dependencies,
@@ -64,21 +64,22 @@ allows no reported clones of at least 6 lines and 50 tokens in backend and
 frontend production sources. Benchmark setup and correctness assertions must
 pass; timings are observations, not pass/fail budgets.
 
-Complexity and React exhaustive-dependency warnings remain advisory. The
-existing React warnings include intentional reload triggers. Review new or
-worsened warnings; do not remove a trigger without verifying refresh behavior.
-Set a reviewed baseline before promoting these metrics to required checks.
+Backend and frontend complexity, React exhaustive dependencies, and other
+configured lint/type diagnostics are blocking. Do not remove a reload
+trigger without verifying refresh behavior. Benchmark timing measurements
+do not have a pass threshold; setup failures and failed correctness checks
+remain blocking.
 
 From the repository root after installing both dependency sets, run the scoped
 Pyright and duplication checks locally using the lockfile tools.
 
 ~~~~powershell
-& .\frontend\node_modules\.bin\pyright.cmd --pythonpath .\.venv\Scripts\python.exe
+& .\frontend\node_modules\.bin\pyright.cmd --warnings --pythonpath .\.venv\Scripts\python.exe
 & .\frontend\node_modules\.bin\jscpd.cmd --min-lines 6 --min-tokens 50 --threshold 0 --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**' --fail-on-empty --no-colors --no-tips backend frontend/src
 ~~~~
 
-JavaScript advisory results at high or critical severity fail CI. The scanner
-reports lower severities for review. Gitleaks scans checked-out commit history,
+JavaScript dependency advisories fail CI at every reported severity.
+Gitleaks scans checked-out commit history,
 including merge commit patches, with secret values redacted. It fails on findings
 and uses the pinned default rules independently of checkout-local ignore files.
 Prefer native GitHub secret scanning and push protection to catch credentials before they

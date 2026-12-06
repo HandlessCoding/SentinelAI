@@ -28,10 +28,7 @@ export function ResumableCsv() {
   const operation = useRef<AbortController | null>(null)
   useEffect(() => () => operation.current?.abort(), [])
 
-  const loadProgress = useCallback((signal: AbortSignal) => api.uploadProgress(job, signal), [job])
-  const progress = useResource(job ? loadProgress : null, 1500)
-  const loadChunk = useCallback((signal: AbortSignal) => api.uploadChunkResult(job, chunk, signal), [job, chunk])
-  const result = useResource(job && chunk <= (progress.value?.chunk_count ?? 0) ? loadChunk : null, 1500)
+  const { progress, result } = useUploadResources(job, chunk)
 
   async function upload(file: File) {
     if (operation.current) return
@@ -75,27 +72,30 @@ export function ResumableCsv() {
   }
 
   const current = progress.value
+  const alert = error || progress.error
+  const canForget = !!job && !busy
   return <section className="panel">
     <h2>Resumable CSV analysis</h2>
     <p>Upload a prepared CSV. To resume, choose the same file again.</p>
-    <label>Choose CSV file
-      <input type="file" accept=".csv,text/csv" disabled={busy || current?.status === 'sealed'}
-        onChange={event => {
-          const file = event.currentTarget.files?.[0]
-          event.currentTarget.value = ''
-          if (file) void upload(file)
-        }} />
-    </label>
-    {phase === 'fingerprint' && <p>Checking file identity before upload…</p>}
-    {busy && <button type="button" onClick={() => operation.current?.abort()}>Pause upload</button>}
-    {job && !busy && <button type="button" onClick={() => {
-      window.localStorage.removeItem(storageKey)
-      setJob('')
-      selectChunk(1)
-      setError('')
-    }}>Forget job on this browser</button>}
-    {(error || progress.error) && <p role="alert">{error || progress.error}</p>}
-    {current && <>
+    <UploadControls phase={phase} busy={busy} canForget={canForget} sealed={current?.status === 'sealed'}
+      upload={upload} pause={() => operation.current?.abort()} forget={() => {
+        window.localStorage.removeItem(storageKey)
+        setJob('')
+        selectChunk(1)
+        setError('')
+      }} />
+    {alert && <p role="alert">{alert}</p>}
+    {current && <UploadProgress current={current} chunk={chunk} selectChunk={selectChunk} retry={retry} retrying={retrying} />}
+    {result.value && <UploadResult value={result.value} />}
+  </section>
+}
+
+
+function UploadProgress({ current, chunk, selectChunk, retry, retrying }: {
+  current: Awaited<ReturnType<typeof api.uploadProgress>>; chunk: number; selectChunk: (ordinal: number) => void
+  retry: (ordinal: number) => Promise<void>; retrying: boolean
+}) {
+  return <>
       <p role="status">{current.record_count.toLocaleString()} records uploaded · {current.scored_records.toLocaleString()} scored
         {current.status === 'sealed' && ' · Upload complete'}</p>
       {current.failed_chunks.length > 0 && <ul aria-label="Failed chunks">
@@ -109,14 +109,44 @@ export function ResumableCsv() {
         <input type="number" min="1" max={current.chunk_count} value={chunk}
           onChange={event => selectChunk(Math.max(1, Math.min(current.chunk_count, Number(event.target.value) || 1)))} />
       </label>}
-    </>}
-    {result.value && <div>
-      <p>Records {result.value.first_record}–{result.value.first_record + result.value.record_count - 1} · {result.value.status}</p>
-      {result.value.failure_code && <p>{result.value.failure_code === 'model_changed'
+    </>
+}
+
+function UploadResult({ value }: { value: Awaited<ReturnType<typeof api.uploadChunkResult>> }) {
+  return <div>
+      <p>Records {value.first_record}–{value.first_record + value.record_count - 1} · {value.status}</p>
+      {value.failure_code && <p>{value.failure_code === 'model_changed'
         ? 'The scoring model changed during this job.'
         : 'Scoring failed. You can retry this chunk.'}</p>}
-      {result.value.predictions && <p>{result.value.predictions.filter(prediction => prediction.label === 1).length} suspected attacks
-        across {result.value.record_count} scored records.</p>}
-    </div>}
-  </section>
+      {value.predictions && <p>{value.predictions.filter(prediction => prediction.label === 1).length} suspected attacks
+        across {value.record_count} scored records.</p>}
+    </div>
+}
+
+
+function useUploadResources(job: string, chunk: number) {
+  const loadProgress = useCallback((signal: AbortSignal) => api.uploadProgress(job, signal), [job])
+  const progress = useResource(job ? loadProgress : null, 1500)
+  const loadChunk = useCallback((signal: AbortSignal) => api.uploadChunkResult(job, chunk, signal), [job, chunk])
+  const result = useResource(job && chunk <= (progress.value?.chunk_count ?? 0) ? loadChunk : null, 1500)
+  return { progress, result }
+}
+
+function UploadControls({ phase, busy, canForget, sealed, upload, pause, forget }: {
+  phase: 'idle' | 'fingerprint' | 'upload'; busy: boolean; canForget: boolean; sealed: boolean
+  upload: (file: File) => Promise<void>; pause: () => void; forget: () => void
+}) {
+  return <>
+    <label>Choose CSV file
+      <input type="file" accept=".csv,text/csv" disabled={busy || sealed}
+        onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void upload(file)
+        }} />
+    </label>
+    {phase === 'fingerprint' && <p>Checking file identity before upload…</p>}
+    {busy && <button type="button" onClick={pause}>Pause upload</button>}
+    {canForget && <button type="button" onClick={forget}>Forget job on this browser</button>}
+  </>
 }

@@ -2,6 +2,12 @@ const MAX_BYTES = 2 * 1024 * 1024
 const MAX_ROWS = 100
 const encoder = new TextEncoder()
 
+function appendRecord(row: string, fragment: string) {
+  const next = row + fragment
+  if (next.length > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
+  return next
+}
+
 async function* csvRows(file: Blob, signal: AbortSignal) {
   const reader = file.stream().pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
   let row = ''
@@ -16,14 +22,12 @@ async function* csvRows(file: Blob, signal: AbortSignal) {
         const character = value[index]
         if (character === '"') quoted = !quoted
         if (character !== '\n' || quoted) continue
-        row += value.slice(start, index + 1)
-        if (row.length > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
+        row = appendRecord(row, value.slice(start, index + 1))
         yield row
         row = ''
         start = index + 1
       }
-      row += value.slice(start)
-      if (row.length > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
+      row = appendRecord(row, value.slice(start))
     }
     if (quoted) throw new Error('The CSV ends inside a quoted field.')
     if (row) yield row
