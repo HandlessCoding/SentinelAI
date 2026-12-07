@@ -18,12 +18,12 @@ FixtureReporter = Callable[[tuple[Observation, ...]], object]
 
 
 def validate_selection(proposal: object, inferred: list[Inference]) -> list[Inference] | None:
-    if not isinstance(proposal, list) or len(proposal) > len(inferred):
+    if type(proposal) is not list or len(proposal) > len(inferred):
         return None
     allowed = {tuple(item["references"]): item for item in inferred}
     selected = {}
     for references in proposal:
-        if not isinstance(references, list) or not 1 <= len(references) <= 2:
+        if type(references) is not list or not 1 <= len(references) <= 2:
             return None
         if any(type(reference) is not str or len(reference) > 64 for reference in references):
             return None

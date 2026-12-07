@@ -69,6 +69,17 @@ class TestLocalTriageReporter(unittest.TestCase):
         self.assertNotIn("private tool error", result["rea"])
         self.assertEqual(result["inferred"], scan([MATCH])["inferred"])
 
+    def test_non_plain_reporter_payload_cannot_hide_static_report(self):
+        class BrokenList(list):
+            def __len__(self):
+                raise RuntimeError("broken length")
+
+        for proposal in (BrokenList(), [BrokenList([CAPA_ID])]):
+            result = scan([MATCH], Mock(return_value=proposal))
+            self.assertEqual(result["rea_findings"], [])
+            self.assertEqual(result["observed"][0]["id"], CAPA_ID)
+            self.assertIn("rejected", result["rea"])
+
     def test_empty_and_disabled_reporter_are_distinct(self):
         self.assertIn("No findings selected", scan([MATCH], Mock(return_value=[]))["rea"])
         self.assertIn("no analyst-connected agent", scan([MATCH])["rea"])
