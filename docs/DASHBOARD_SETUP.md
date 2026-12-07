@@ -149,6 +149,7 @@ Do not run mixed worker versions: the old worker uses a different lock order
 and does not update the new progress counters. On rollback, leave resumable
 uploads and the worker disabled until progress has been reconciled. Downgrading
 the schema does not restore discarded pending data or omitted unflagged results.
+For release readiness and recovery, see the [resumable CSV runbook](RESUMABLE_CSV_RELEASE_RUNBOOK.md).
 
 Use synthetic data for this development mode. Deploying it on shared hosting
 requires a storage and retention policy, an operational worker deadline, and
