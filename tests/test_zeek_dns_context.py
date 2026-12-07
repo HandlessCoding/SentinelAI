@@ -32,6 +32,16 @@ class TestZeekDNSContext(unittest.TestCase):
         self.assertEqual(rows[1:], alerts[1:])
         self.assertNotIn("dns_queries", key)
 
+    def test_unverified_embedded_questions_cannot_be_printed_as_context(self):
+        good = {"capture_id": "capture-a", "uid": "C1"}
+        bad = {"capture_id": "capture-b", "uid": "C1"}
+        alerts = [key | {"dns_queries": ["unverified.example"], "score": 0.9} for key in (good, bad)]
+        rows = enrich_alerts(alerts, [good, bad, bad], [good | {"query": "verified.example"}])
+        self.assertEqual(rows[0]["dns_queries"], ["verified.example"])
+        self.assertNotIn("dns_queries", rows[1])
+        self.assertEqual([row["score"] for row in rows], [0.9, 0.9])
+        self.assertEqual(alerts[1]["dns_queries"], ["unverified.example"])
+
     def test_size_and_type_limits(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test.jsonl"

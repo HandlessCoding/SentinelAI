@@ -46,9 +46,12 @@ def enrich_alerts(alerts: list[dict], connections: list[dict], dns: list[dict]) 
         key, question = _key(row), row.get("query")
         if key is not None and connection_counts[key] == 1 and isinstance(question, str) and question:
             queries[key].add(question)
+    clean_alerts = [
+        {name: value for name, value in alert.items() if name != "dns_queries"} for alert in alerts
+    ]
     return [
-        alert | {"dns_queries": sorted(queries[key])} if (key := _key(alert)) in queries else alert.copy()
-        for alert in alerts
+        alert | {"dns_queries": sorted(queries[key])} if (key := _key(alert)) in queries else alert
+        for alert in clean_alerts
     ]
 
 

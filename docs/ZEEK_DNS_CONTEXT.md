@@ -12,6 +12,8 @@ in another capture, orphan DNS rows, ambiguous connections, and missing
 questions do not add context. The prototype caps each sample file at 32
 rows and 4,096 bytes per line; these are fixture limits, not ingestion limits.
 
+Only matched logs can supply DNS questions; any context included in an input alert is ignored.
+
 A question was observed, not necessarily resolved. It does not establish
 what the client later connected to, prove intent, or alter an alert score.
 No live data, database, dashboard integration, or detector changes were tested.
