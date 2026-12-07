@@ -19,6 +19,7 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Testing and access boundaries](RELIABILITY_TESTING.md) | Reproduce the local workflow and understand its security assumptions |
 | [G37 offline development closeout](G37_OFFLINE_PROVISIONING.md) | Review the demonstrated guest results, retained recovery media, and setup retrospective |
 | [Offline Rust Zeek parser](RUST_ZEEK_PARSER.md) | Compare synthetic parser outcomes without changing the worker |
+| [Offline file triage prototype](../tools/file_triage/README.md) | Run static checks on the supplied fixture in an isolated lab |
 | [Coding standards](CODING_STANDARDS.md) | Run the pinned development checks and plan stack changes |
 
 ## Research and project material

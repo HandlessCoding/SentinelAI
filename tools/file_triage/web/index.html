@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelAI | Offline File Triage</title>
+  <link rel="stylesheet" href="/triage.css">
+  <script src="/triage.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="tag">SENTINELAI / LOCAL LAB</p>
+    <h1>Offline File Triage</h1>
+    <p>Inspect the supplied harmless clock fixture. File checks are static and do not execute the file.</p>
+    <form>
+      <label for="fixture">Select the clock fixture</label>
+      <input type="file" id="fixture" required>
+      <button type="submit">Run file checks</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="report" aria-label="File check report"></section>
+  </main>
+</body>
+</html>
