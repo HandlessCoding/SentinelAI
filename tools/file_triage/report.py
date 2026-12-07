@@ -3,6 +3,7 @@
 from dataclasses import asdict
 
 from tools.file_triage.fixtures import TRACKED_SYMBOLS
+from tools.file_triage.rea import FixtureReporter, Inference, Observation, select_findings
 from tools.file_triage.scanner import CheckResult
 
 LIMIT = "Static evidence does not prove execution, intent, or that a file is safe."
@@ -14,9 +15,9 @@ def _outcome(check: CheckResult) -> str:
     return "match" if check.symbols else "no_match"
 
 
-def build_report(fixture: str, checks: list[CheckResult]) -> dict:
-    observed = []
-    inferred = []
+def build_report(fixture: str, checks: list[CheckResult], reporter: FixtureReporter | None = None) -> dict:
+    observed: list[Observation] = []
+    inferred: list[Inference] = []
     for symbol in TRACKED_SYMBOLS:
         refs = []
         for check in checks:
@@ -43,6 +44,7 @@ def build_report(fixture: str, checks: list[CheckResult]) -> dict:
         for check in checks
         if check.status != "complete"
     )
+    rea, selected = _reporter_result(reporter, observed, inferred)
     return {
         "fixture": fixture,
         "checks": [asdict(check) | {"outcome": _outcome(check)} for check in checks],
@@ -50,5 +52,19 @@ def build_report(fixture: str, checks: list[CheckResult]) -> dict:
         "inferred": inferred,
         "unverified": unverified,
         "limit": LIMIT,
-        "rea": "Unavailable: no analyst-connected agent.",
+        "rea": rea,
+        "rea_findings": selected,
     }
+
+
+def _reporter_result(
+    reporter: FixtureReporter | None, observed: list[Observation], inferred: list[Inference]
+) -> tuple[str, list[Inference]]:
+    if reporter is None:
+        return "Unavailable: no analyst-connected agent.", []
+    selection = select_findings(reporter, observed, inferred)
+    if selection is None:
+        return "Local test reporter rejected; static report remains available.", []
+    if not selection:
+        return "No findings selected by the local test reporter.", []
+    return "Validated local test reporter findings.", selection

@@ -100,3 +100,14 @@ Ghidra now reads import symbols without running auto-analysis. The capa
 fixture, so the final code keeps the previously supported capa JSON backend.
 The per-tool deadlines stayed at 30 and 90 seconds. Retesting the final code
 locally yielded eight focused passes. No external REA connection was tested.
+
+## Fake reporter validation
+
+The test-only reporter is injected in process; the shipped local command
+does not connect an agent. It receives a copy of the observed evidence and
+can select only exact evidence groups already supporting a local inference.
+It cannot add its own text or turn a no-match or failed check into a finding.
+A missing, invalid, or failed reporter leaves the static report available.
+This verifies the API contract for the fake only, not an external REA.
+
+Run: `python -m unittest discover -s tests -p "test_local*triage*.py"`.
