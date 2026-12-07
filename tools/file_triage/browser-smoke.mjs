@@ -54,8 +54,8 @@ try {
     assert.ok(!exceptionDetails, expression)
     return result.value
   }
-  const poll = async (expression) => {
-    for (let i = 0; i < 50; i += 1) {
+  const poll = async (expression, attempts = 50) => {
+    for (let i = 0; i < attempts; i += 1) {
       if (await evaluate(expression)) return
       await delay(100)
     }
@@ -69,22 +69,33 @@ try {
       objectId: result.objectId, files: [fileURLToPath(new URL(path, import.meta.url))],
     })
   }
-  await choose('./fixtures/clock.pe.bin')
-  assert.equal(await evaluate("document.querySelector('#report').textContent"), '')
-  await evaluate("document.querySelector('button').click()")
-  const simulated = process.env.SENTINEL_TRIAGE_SMOKE_SIMULATED === '1'
-  await poll(simulated
-    ? "document.querySelector('#report').textContent.includes('Simulated Ghidra evidence')"
-    : "document.querySelector('#report').textContent.includes('Ghidra (unavailable)')")
-  const report = await evaluate("document.querySelector('#report').textContent")
-  assert.match(report, simulated ? /Simulated capa evidence/ : /capa \(unavailable\)/)
-  assert.match(report, /does not prove execution/)
+  const expectedTools = process.env.SENTINEL_TRIAGE_SMOKE_TOOLS === '1'
+  for (const [filename, symbol] of [
+    ['clock.pe.bin', 'GetTickCount'],
+    ['process.pe.bin', 'GetCurrentProcessId'],
+    ['constant.pe.bin', null],
+  ]) {
+    await choose('./fixtures/' + filename)
+    assert.equal(await evaluate("document.querySelector('#report').textContent"), '')
+    await evaluate("document.querySelector('button').click()")
+    await poll("!document.querySelector('button').disabled && !!document.querySelector('#report h2')", 1300)
+    const report = await evaluate("document.querySelector('#report').textContent")
+    assert.ok(report.includes(filename))
+    for (const heading of ['Observed', 'Inferred', 'Unverified']) assert.ok(report.includes(heading))
+    for (const tool of ['capa', 'Ghidra']) {
+      const outcome = expectedTools ? (symbol ? 'match' : 'no match') : 'unavailable'
+      assert.ok(report.includes(tool + ' (' + outcome + ')'), report)
+    }
+    if (symbol && expectedTools) assert.ok(report.includes('may call ' + symbol))
+    else assert.ok(report.includes('No inference from the tracked evidence.'))
+    assert.match(report, /does not prove execution/)
+    assert.match(report, /no analyst-connected agent/)
+  }
   await choose('./fixtures/clock.c')
   await evaluate("document.querySelector('button').click()")
-  await poll("document.querySelector('#status').textContent.includes('Only the supplied clock fixture')")
+  await poll("document.querySelector('#status').textContent.includes('Only the three supplied fixtures')")
   assert.equal(await evaluate("document.querySelector('#report').textContent"), '')
-  console.log('Browser passed: explicit click, ' + (simulated ? 'simulated evidence' : 'missing tools') +
-    ', evidence limit, and rejection.')
+  console.log('Browser passed: all three fixtures, explicit click, report limits, and rejection.')
 } finally {
   ws?.close()
   browser.kill()
