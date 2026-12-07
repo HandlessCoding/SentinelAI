@@ -22,6 +22,7 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Offline file triage prototype](../tools/file_triage/README.md) | Run static checks on the supplied fixture in an isolated lab |
 | [Coding standards](CODING_STANDARDS.md) | Run the pinned development checks and plan stack changes |
 | [Python dependency locking](../requirements-locks/README.md) | Install or refresh the hash-checked platform locks |
+| [Offline DNS context prototype](ZEEK_DNS_CONTEXT.md) | Match synthetic DNS questions to demonstration alerts |
 
 ## Research and project material
 
