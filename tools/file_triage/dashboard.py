@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tools.file_triage.fixtures import UNKNOWN_FIXTURE, approved_fixture
+from tools.file_triage.rea import FixtureReporter
 from tools.file_triage.report import build_report
 from tools.file_triage.scanner import CheckResult, inspect_fixture
 
@@ -23,7 +24,11 @@ SECURITY_HEADERS = {
 }
 
 
-def create_app(scanner: Callable[[bytes], list[CheckResult]] = inspect_fixture) -> FastAPI:
+def create_app(
+    scanner: Callable[[bytes], list[CheckResult]] = inspect_fixture,
+    *,
+    reporter: FixtureReporter | None = None,
+) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
     lock = Lock()
@@ -58,7 +63,7 @@ def create_app(scanner: Callable[[bytes], list[CheckResult]] = inspect_fixture) 
             if fixture is None:
                 raise HTTPException(422, UNKNOWN_FIXTURE)
             checks = await run_in_threadpool(scanner, bytes(data))
-        return build_report(fixture, checks)
+            return await run_in_threadpool(build_report, fixture, checks, reporter)
 
     return app
 

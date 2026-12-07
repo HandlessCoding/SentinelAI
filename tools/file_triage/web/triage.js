@@ -42,6 +42,10 @@ function renderReport(data) {
   addSection('Inferred', data.inferred.map(({ text, references }) => text + ' (' + references.join(', ') + ')'),
     'No inference from the tracked evidence.')
   addSection('Unverified', data.unverified)
+  if (data.rea_findings?.length) {
+    addSection('Validated reporter findings',
+      data.rea_findings.map(({ text, references }) => text + ' (' + references.join(', ') + ')'))
+  }
   addText('p', 'REA: ' + data.rea)
 }
 
