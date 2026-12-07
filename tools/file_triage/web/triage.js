@@ -4,6 +4,47 @@ const button = document.querySelector('button')
 const status = document.querySelector('#status')
 const report = document.querySelector('#report')
 
+const outcomeLabels = {
+  match: 'match',
+  no_match: 'no match',
+  unavailable: 'unavailable',
+  failed: 'failed',
+}
+
+function addText(tag, text) {
+  const element = document.createElement(tag)
+  element.textContent = text
+  report.append(element)
+}
+
+function addSection(title, items, empty) {
+  addText('h3', title)
+  if (!items.length) {
+    addText('p', empty)
+    return
+  }
+  const list = document.createElement('ul')
+  for (const text of items) {
+    const item = document.createElement('li')
+    item.textContent = text
+    list.append(item)
+  }
+  report.append(list)
+}
+
+function renderReport(data) {
+  addText('h2', 'Static evidence: ' + data.fixture)
+  for (const check of data.checks) {
+    addText('p', check.tool + ' (' + outcomeLabels[check.outcome] + '): ' + check.detail)
+  }
+  addSection('Observed', data.observed.map(({ id, text }) => id + ': ' + text),
+    'No tracked evidence was reported.')
+  addSection('Inferred', data.inferred.map(({ text, references }) => text + ' (' + references.join(', ') + ')'),
+    'No inference from the tracked evidence.')
+  addSection('Unverified', data.unverified)
+  addText('p', 'REA: ' + data.rea)
+}
+
 input.addEventListener('change', () => {
   status.textContent = ''
   report.replaceChildren()
@@ -32,17 +73,7 @@ form.addEventListener('submit', async (event) => {
       status.textContent = data.detail
       return
     }
-    const title = document.createElement('h2')
-    title.textContent = 'Static evidence'
-    report.append(title)
-    for (const check of data.checks) {
-      const row = document.createElement('p')
-      row.textContent = check.tool + ' (' + check.status + '): ' + check.detail
-      report.append(row)
-    }
-    const limit = document.createElement('p')
-    limit.textContent = 'Limit: ' + data.limit
-    report.append(limit)
+    renderReport(data)
     status.textContent = data.checks.every((check) => check.status === 'complete')
       ? 'File checks complete.'
       : 'One or more checks could not complete.'

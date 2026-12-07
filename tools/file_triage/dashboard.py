@@ -2,7 +2,6 @@
 
 from asyncio import Lock
 from collections.abc import Callable
-from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -10,7 +9,9 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from tools.file_triage.scanner import CheckResult, inspect_fixture, is_approved_fixture
+from tools.file_triage.fixtures import UNKNOWN_FIXTURE, approved_fixture
+from tools.file_triage.report import build_report
+from tools.file_triage.scanner import CheckResult, inspect_fixture
 
 ORIGIN = "http://127.0.0.1:5188"
 MAX_BYTES = 256 * 1024
@@ -53,13 +54,11 @@ def create_app(scanner: Callable[[bytes], list[CheckResult]] = inspect_fixture) 
                 if len(data) + len(chunk) > MAX_BYTES:
                     raise HTTPException(413, "File exceeds the 256 KiB fixture limit.")
                 data.extend(chunk)
-            if not is_approved_fixture(data):
-                raise HTTPException(422, "Only the supplied clock fixture is accepted.")
+            fixture = approved_fixture(data)
+            if fixture is None:
+                raise HTTPException(422, UNKNOWN_FIXTURE)
             checks = await run_in_threadpool(scanner, bytes(data))
-        return {
-            "checks": [asdict(check) for check in checks],
-            "limit": "Static evidence does not prove execution, intent, or that a file is safe.",
-        }
+        return build_report(fixture, checks)
 
     return app
 
