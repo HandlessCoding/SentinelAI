@@ -1,0 +1,10 @@
+{
+  "backend/requirements.txt": "43f5ff731f18d9c360d9358e95c634a0649dcd5484bf7597e2b0dd8e27ee3bae",
+  "ml/requirements-baseline.txt": "b5107cb9bf240bce804f7420c9a189b95c8b17f3c3035fbc0b7bbb6e696cc6b0",
+  "requirements-dev.txt": "063c935e2d0e84363fcbbde912ed8f13a3ec821457b915313a1866947566775d",
+  "requirements-locks/pip-bootstrap.txt": "123fdac54eaa72b518752e64988bb07969e1e31e7386c8a916f700cdc2302967",
+  "requirements-locks/ubuntu-24.04-x64-dev.txt": "65ce63ede968bbfcc6c0ab5d47370c722ab4b467739549a7469b5bae938d7087",
+  "requirements-locks/ubuntu-24.04-x64-runtime.txt": "5316dd036f0c2ade117e0d80ffe1c0433fbb1dfbc397b4a95fa8c67f4c2601cc",
+  "requirements-locks/windows-x64-dev.txt": "52fff7ba6f84b03e00d0f1597746e130ef981ef3f67bca38b101e2fa3fbd084c",
+  "requirements-locks/windows-x64-runtime.txt": "7d38fa5c16bb76c8e43558dbf897e7a9c284d8953101461ae9cbbfcc5bb4b5d5"
+}

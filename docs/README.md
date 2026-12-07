@@ -21,6 +21,7 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Offline Rust Zeek parser](RUST_ZEEK_PARSER.md) | Compare synthetic parser outcomes without changing the worker |
 | [Offline file triage prototype](../tools/file_triage/README.md) | Run static checks on the supplied fixture in an isolated lab |
 | [Coding standards](CODING_STANDARDS.md) | Run the pinned development checks and plan stack changes |
+| [Python dependency locking](../requirements-locks/README.md) | Install or refresh the hash-checked platform locks |
 
 ## Research and project material
 
