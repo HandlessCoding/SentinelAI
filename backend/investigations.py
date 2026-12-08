@@ -75,6 +75,11 @@ def stored_receipt(db, batch, digest):
 def analyze(batch: PredictRequest, request: Request, response: Response, db: Database,
             idempotency_key: IdempotencyKey):
     """Analyze prepared records and save one alert for each suspected attack."""
+    return save_analysis(batch, request.app.state.model, response, db, idempotency_key)
+
+
+def save_analysis(batch, model, response, db, idempotency_key, *, on_saved=None):
+    """Persist scoring and any operator-supplied offline evidence in one transaction."""
     digest = request_digest(batch.records)
     by_key = select(PredictionBatch).where(PredictionBatch.idempotency_key == idempotency_key)
     existing = db.scalar(by_key)
@@ -82,7 +87,6 @@ def analyze(batch: PredictRequest, request: Request, response: Response, db: Dat
         response.status_code = 200
         return stored_receipt(db, existing, digest)
 
-    model = request.app.state.model
     predictions = predict_records(model, batch.records)
     explanations = explain_alerts(model, batch.records, predictions)
     created = db.scalar(
@@ -114,6 +118,8 @@ def analyze(batch: PredictRequest, request: Request, response: Response, db: Dat
         AlertExplanation(alert_id=alert.id, summary=explanations[alert.record_index])
         for alert in alerts if alert.record_index in explanations
     )
+    if on_saved is not None:
+        on_saved(db, alerts)
     result = receipt(created, [alert.id for alert in alerts])
     db.commit()
     return result
@@ -293,7 +299,7 @@ def list_alert_page(
     return AlertPage(alerts=alerts, next_cursor=next_cursor)
 
 
-@router.get("/alerts/{alert_id}", response_model=AlertDetail)
+@router.get("/alerts/{alert_id}", response_model=AlertDetail, response_model_exclude_unset=True)
 def get_alert(alert_id: UUID, request: Request, db: Database):
     row = db.execute(alert_query().where(Alert.id == alert_id)).one_or_none()
     if row is None:
@@ -303,7 +309,11 @@ def get_alert(alert_id: UUID, request: Request, db: Database):
         stored = db.get(AlertExplanation, alert_id)
     alert = alert_info(row)
     summary = explanation_info(stored.summary, alert.attack_probability) if stored is not None else None
-    return AlertDetail(**alert.model_dump(), explanation=summary)
+    payload = alert.model_dump() | {"explanation": summary}
+    context_reader = getattr(request.app.state, "offline_alert_context", None)
+    if context_reader is not None and getattr(request.app.state, "local_auth", None) is not None:
+        payload["offline_flow_evidence"] = context_reader(db, alert_id)
+    return AlertDetail(**payload)
 
 
 @router.get("/incidents", response_model=IncidentPage)

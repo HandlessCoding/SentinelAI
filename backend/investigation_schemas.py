@@ -70,7 +70,23 @@ class AlertExplanationInfo(BaseModel):
         return self
 
 
+class OfflineTlsEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: Literal["TLSv10", "TLSv11", "TLSv12", "TLSv13", "DTLSv10", "DTLSv12"] | None
+    established: bool | None
+
+
+class OfflineFlowEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dns_queries: list[Annotated[str, StringConstraints(
+        min_length=1, max_length=253,
+        pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+example$",
+    )]] = Field(max_length=4)
+    tls: OfflineTlsEvidence | None
+
+
 class AlertDetail(AlertInfo):
+    offline_flow_evidence: OfflineFlowEvidence | None = None
     explanation: AlertExplanationInfo | None = None
 
 
