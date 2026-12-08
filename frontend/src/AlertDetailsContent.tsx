@@ -2,6 +2,7 @@ import { ShieldAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { AlertDetail } from './api'
 import { AlertExplanation } from './AlertExplanation'
+import { AlertFlowEvidence } from './AlertFlowEvidence'
 import { dateTime, percentage, Status } from './shared'
 
 export function AlertDetailsContent({ alert, children }: { alert: AlertDetail; children?: ReactNode }) {
@@ -19,6 +20,7 @@ export function AlertDetailsContent({ alert, children }: { alert: AlertDetail; c
       <div><dt>Alert ID</dt><dd className="mono">{alert.id}</dd></div>
     </dl>
     <AlertExplanation summary={alert.explanation} />
+    {alert.offline_flow_evidence !== undefined && <AlertFlowEvidence evidence={alert.offline_flow_evidence} />}
     {children}
   </div>
 }

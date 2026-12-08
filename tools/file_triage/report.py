@@ -61,10 +61,10 @@ def _reporter_result(
     reporter: FixtureReporter | None, observed: list[Observation], inferred: list[Inference]
 ) -> tuple[str, list[Inference]]:
     if reporter is None:
-        return "Unavailable: no analyst-connected agent.", []
+        return "Off: the local reporter is not enabled.", []
     selection = select_findings(reporter, observed, inferred)
     if selection is None:
-        return "Local test reporter rejected; static report remains available.", []
+        return "Local reporter rejected; static report remains available.", []
     if not selection:
-        return "No findings selected by the local test reporter.", []
-    return "Validated local test reporter findings.", selection
+        return "No findings selected. The built-in reporter highlights only findings supported by both tools.", []
+    return "Validated local reporter findings.", selection
