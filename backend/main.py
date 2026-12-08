@@ -30,7 +30,7 @@ def load_local_model():
     return load_model(repository_root / DEFAULT_ARTIFACT_DIR, expected_pipeline_sha256=FROZEN_PIPELINE_SHA256)
 
 
-def create_app(model_loader=load_local_model):
+def create_app(model_loader=load_local_model, *, offline_context=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.model = model_loader()
@@ -43,6 +43,7 @@ def create_app(model_loader=load_local_model):
         lifespan=lifespan,
     )
     app.state.local_auth = configured_auth()
+    app.state.offline_alert_context = offline_context
     app.add_middleware(LocalAuthMiddleware)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"], www_redirect=False
