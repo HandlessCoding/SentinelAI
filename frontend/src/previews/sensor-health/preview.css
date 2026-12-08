@@ -1,0 +1,20 @@
+.health-shell { max-width: 1120px; margin: auto; padding: clamp(16px, 4vw, 48px); }
+.health-shell header { max-width: 760px; margin-bottom: 28px; }
+.health-shell h1 { line-height: 1.18; margin: 8px 0 16px; }
+.health-shell header p { margin: 8px 0; }
+.health-kicker { letter-spacing: .12em; color: #6ee7d2; font-size: .78rem; font-weight: 700; }
+.health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px; }
+.health-card { display: grid; gap: 8px; padding: 18px; align-content: start; }
+.health-card h2 { font-size: 1.1rem; margin: 0; }
+.health-card > p { margin: 0; line-height: 1.5; }
+.health-badge { width: fit-content; border: 1px solid currentColor; border-radius: 20px; padding: 3px 10px; font-weight: 700; }
+.health-green { color: #90efb1; }
+.health-cyan { color: #85e4ec; }
+.health-amber { color: #ffcb87; }
+.health-red { color: #ffaaaa; }
+.health-muted { color: #c4cbd5; }
+.health-facts { margin: 6px 0 0; }
+.health-facts > div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 7px 0; }
+.health-facts dd { margin: 0; font-weight: 600; text-align: right; }
+.health-policy { margin-top: 18px; padding: 16px; }
+.health-policy summary { cursor: pointer; font-weight: 700; }
