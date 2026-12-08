@@ -1,6 +1,7 @@
 import { Activity, Network, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { api, type TrafficDetail, type TrafficFlow, type TrafficMonitoring, type TrafficSource, type TrafficSummary, type ZeekProtocol } from './api'
+import { assessIngestionHealth } from './ingestionHealth'
 import { dateTime, shortId, State, useDetailFocus, useResource } from './shared'
 
 const PAGE_SIZE = 25
@@ -13,8 +14,6 @@ const sources: Record<TrafficSource, string> = {
 const labels = { benign: 'Reviewed benign', attack: 'Reviewed attack', unknown: 'Unknown' }
 const show = (value: string | number | null) => value ?? 'Unavailable'
 const showTime = (value: string | null) => value ? dateTime(value) : 'Never'
-const ingestionStatus = { ready: 'Reading', waiting: 'Waiting for source', blocked: 'Checkpoint blocked',
-  stale: 'Worker heartbeat missing', starting: 'Starting' }
 
 function endpoint(host: string | null, port: number | null) {
   if (host === null) return port === null ? 'Unavailable' : `Port ${port}`
@@ -72,22 +71,25 @@ function Details({ flow }: { flow: TrafficDetail }) {
 function Monitoring({ summary }: { summary: TrafficMonitoring }) {
   return <section className="panel">
     <div className="panel-heading"><div><h2>Continuous ingestion</h2>
-      <p>{summary.recent_flows.toLocaleString()} flows and {summary.recent_findings.toLocaleString()} rule findings in the last 5 minutes</p>
+      <p>{summary.recent_flows.toLocaleString()} flows ingested and {summary.recent_findings.toLocaleString()} rule findings recorded in the last 5 minutes</p>
       {summary.protocols.length > 0 && <p>{summary.protocols.map(({ protocol, count }) =>
-        protocols[protocol] + ' ' + count.toLocaleString()).join(' · ')}</p>}</div></div>
+        protocols[protocol] + ' ' + count.toLocaleString()).join(' · ')}</p>}
+      <p>Worker health and pending input do not establish whether the network is quiet.</p></div></div>
     {summary.sources.length === 0 ? <State title="No ingestion source registered" /> :
       <div className="table-scroll" role="region" aria-label="Ingestion source health" tabIndex={0}><table>
-        <thead><tr><th>Ingestion source</th><th>Health</th><th>Processing lag</th><th>Errors</th>
-          <th>Last successful update</th><th>Last flow ingested</th></tr></thead>
-        <tbody>{summary.sources.map(source => <tr key={source.capture_id}>
+        <thead><tr><th>Ingestion source</th><th>Worker health</th><th>Pending input</th><th>Errors</th>
+          <th>Last heartbeat</th><th>Last successful update</th><th>Last flow ingested</th></tr></thead>
+        <tbody>{summary.sources.map(source => {
+          const health = assessIngestionHealth(source)
+          return <tr key={source.capture_id}>
           <td><strong>{source.capture_id}</strong><br />{sources[source.source]}
             {source.replay_capture_id && <><br />Original capture ID {source.replay_capture_id}</>}</td>
-          <td>{ingestionStatus[source.status]}</td>
-          <td>{source.backlog_bytes === null ? 'Unavailable' : source.backlog_bytes.toLocaleString() + ' bytes pending'}</td>
+          <td>{health.label}</td>
+          <td>{health.pending === null ? 'Unavailable' : health.pending.toLocaleString() + ' bytes pending'}</td>
           <td>{source.rejected_rows.toLocaleString()} rejected · {source.duplicate_rows.toLocaleString()} duplicates
             {source.last_error && <><br />{source.last_error.replaceAll('_', ' ')}</>}</td>
-          <td>{showTime(source.last_success_at)}</td><td>{showTime(source.last_ingested_at)}</td>
-        </tr>)}</tbody>
+          <td>{showTime(health.heartbeat)}</td><td>{showTime(source.last_success_at)}</td><td>{showTime(source.last_ingested_at)}</td>
+        </tr>})}</tbody>
       </table></div>}
     {summary.more_sources && <p>Showing the first 100 sources.</p>}
   </section>
