@@ -1,5 +1,6 @@
 """Opt-in localhost dashboard; never mounted on SentinelAI's main app."""
 
+from argparse import ArgumentParser
 from asyncio import Lock
 from collections.abc import Callable
 from pathlib import Path
@@ -10,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tools.file_triage.fixtures import UNKNOWN_FIXTURE, approved_fixture
-from tools.file_triage.rea import FixtureReporter
+from tools.file_triage.rea import FixtureReporter, corroborated_findings
 from tools.file_triage.report import build_report
 from tools.file_triage.scanner import CheckResult, inspect_fixture
 
@@ -68,7 +69,14 @@ def create_app(
     return app
 
 
+def app_from_args(args: list[str] | None = None) -> FastAPI:
+    parser = ArgumentParser(description="Start the isolated SentinelAI fixture dashboard.")
+    parser.add_argument("--local-reporter", action="store_true", help="Highlight findings supported by both tools.")
+    options = parser.parse_args(args)
+    return create_app(reporter=corroborated_findings if options.local_reporter else None)
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(create_app(), host="127.0.0.1", port=5188, access_log=False)
+    uvicorn.run(app_from_args(), host="127.0.0.1", port=5188, access_log=False)
