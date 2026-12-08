@@ -97,7 +97,7 @@ it('polls incoming records and presents replay health and filters', async () => 
       recent_flows: 1, recent_findings: 0, protocols: [{ protocol: 'tcp', count: 1 }], more_sources: false,
       sources: [{ capture_id: 'local-replay', source: 'recorded_replay', status: 'ready', backlog_bytes: 0,
         rejected_rows: 2, duplicate_rows: 1, last_error: 'rejected_record', replay_capture_id: 'recording',
-        last_success_at: recorded.ingested_at, last_ingested_at: recorded.ingested_at }],
+        heartbeat_at: recorded.ingested_at, last_success_at: recorded.ingested_at, last_ingested_at: recorded.ingested_at }],
     } : emptyMonitoring)
     if (path.startsWith('/api/traffic/flows?')) return json({ flows: appended ? [recorded] : [], next_offset: null })
     return json({ status: 'ok' })
@@ -109,6 +109,8 @@ it('polls incoming records and presents replay health and filters', async () => 
   await act(async () => { await vi.advanceTimersByTimeAsync(TRAFFIC_POLL_MS) })
   const health = screen.getByRole('region', { name: 'Ingestion source health' })
   expect(within(health).getByText('0 bytes pending')).toBeTruthy()
+    expect(within(health).getByText('Worker reporting')).toBeTruthy()
+    expect(screen.getByText(/do not establish whether the network is quiet/)).toBeTruthy()
   expect(within(health).getByText(/2 rejected/)).toBeTruthy()
   expect(within(health).getByText('local-replay')).toBeTruthy()
   expect(within(health).getByRole('cell', { name: /Original capture ID recording/ })).toBeTruthy()
