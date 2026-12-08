@@ -70,6 +70,7 @@ try {
     })
   }
   const expectedTools = process.env.SENTINEL_TRIAGE_SMOKE_TOOLS === '1'
+  const expectedReporter = process.env.SENTINEL_TRIAGE_SMOKE_REPORTER === '1'
   for (const [filename, symbol] of [
     ['clock.pe.bin', 'GetTickCount'],
     ['process.pe.bin', 'GetCurrentProcessId'],
@@ -89,7 +90,15 @@ try {
     if (symbol && expectedTools) assert.ok(report.includes('may call ' + symbol))
     else assert.ok(report.includes('No inference from the tracked evidence.'))
     assert.match(report, /does not prove execution/)
-    assert.match(report, /no analyst-connected agent/)
+    if (!expectedReporter) {
+      assert.match(report, /local reporter is not enabled/)
+    } else if (symbol && expectedTools) {
+      assert.match(report, /Validated reporter findings/)
+      assert.match(report, /Validated local reporter findings/)
+    } else {
+      assert.match(report, /No findings selected/)
+      assert.doesNotMatch(report, /Validated reporter findings/)
+    }
   }
   await choose('./fixtures/clock.c')
   await evaluate("document.querySelector('button').click()")
