@@ -1,10 +1,11 @@
 import { ClipboardList, Download, FileSearch, MessageSquarePlus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
+import { redactedIncidentReport } from './redactedIncidentReport'
 import { api, type Alert, type Incident, type IncidentFilter, type IncidentPage, type IncidentStatus } from './api'
 import { dateTime, message, percentage, shortId, State, Status, statuses, useCursorPages, useResource } from './shared'
 
-function downloadIncidentReport(incident: Incident) {
-  const report = {
+function downloadIncidentReport(incident: Incident, kind: 'full' | 'redacted' = 'full') {
+  const report = kind === 'redacted' ? redactedIncidentReport(incident) : {
     schema_version: 1,
     id: incident.id,
     status: incident.status,
@@ -17,7 +18,7 @@ function downloadIncidentReport(incident: Incident) {
   }))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'incident-report.json'
+  link.download = kind === 'redacted' ? 'incident-handoff-redacted.json' : 'incident-report.json'
   try {
     document.body.append(link)
     link.click()
@@ -252,7 +253,12 @@ function EditIncident({ incident, change }: { incident: Incident; change: () => 
         <a className="button secondary" href={'#notes/' + incident.id}>View notes</a>
         <button type="button" className="button secondary" onClick={() => downloadIncidentReport(incident)}>
           <Download size={17} />Download incident report
-        </button></div>
+        </button>
+          <button type="button" className="button secondary" onClick={() => downloadIncidentReport(incident, 'redacted')}>
+            <Download size={17} />Download redacted handoff
+          </button>
+        </div>
+        <p>Redacted handoffs still reveal status, event counts, and relative timing. Review before sharing.</p>
     </div>
   </>
 }

@@ -144,7 +144,7 @@ describe('dashboard', () => {
     ])
   })
 
-  it('downloads only the approved incident report fields', async () => {
+  it('downloads distinct full and redacted incident reports', async () => {
     const privateIncident: Incident = {
       ...incident,
       notes: [{ id: 'note-1', incident_id: incident.id, author: 'Analyst', text: 'Private note', created_at: incident.created_at }],
@@ -157,8 +157,9 @@ describe('dashboard', () => {
       static createObjectURL = createObjectURL
       static revokeObjectURL = revokeObjectURL
     })
+    const filenames: string[] = []
     const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      expect(this.download).toBe('incident-report.json')
+      filenames.push(this.download)
     })
     try {
       render(<Investigations selected={incident.id} mode="incidents" revision={0} change={vi.fn()} />)
@@ -169,13 +170,13 @@ describe('dashboard', () => {
       expect(createObjectURL).toHaveBeenCalledOnce()
       const [[blob]] = createObjectURL.mock.calls
       expect(blob.type).toBe('application/json;charset=utf-8')
-      const content = await new Promise<string>((resolve, reject) => {
+      const readBlob = (file: Blob) => new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))
         reader.onerror = reject
-        reader.readAsText(blob)
+        reader.readAsText(file)
       })
-      expect(JSON.parse(content)).toEqual({
+      expect(JSON.parse(await readBlob(blob))).toEqual({
         schema_version: 1,
         id: 'incident-1',
         status: 'open',
@@ -183,6 +184,18 @@ describe('dashboard', () => {
         updated_at: '2026-11-21T12:00:00Z',
         suspected_alert_ids: ['a0000002-0000-0000-0000-000000000000'],
       })
+      fireEvent.click(screen.getByRole('button', { name: 'Download redacted handoff' }))
+      expect(filenames).toEqual(['incident-report.json', 'incident-handoff-redacted.json'])
+      expect(createObjectURL).toHaveBeenCalledTimes(2)
+      expect(JSON.parse(await readBlob(createObjectURL.mock.calls[1][0]))).toEqual({
+        schema_version: 1,
+        report_kind: 'redacted_incident_handoff',
+        status: 'open',
+        timeline: { opened_hour: 0, last_update_hour: 0, note_events: [{ note: 1, hour: 0 }] },
+        linked_alerts: [{ alert: 1 }],
+        evidence: { scope: 'linked_alert_references_only', raw_content_included: false },
+      })
+      expect(screen.getByText(/Review before sharing/)).toBeTruthy()
       await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:incident-report'))
     } finally {
       download.mockRestore()
