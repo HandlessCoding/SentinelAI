@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelAI | Flagged-alert fixture checks</title>
+  <link rel="stylesheet" href="/triage.css">
+  <script src="/flagged.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="tag">SENTINELAI / LOCAL LAB</p>
+    <h1>Flagged-alert fixture checks</h1>
+    <p>Choose a demo alert and its assigned harmless fixture. Nothing runs until you click Run file checks.</p>
+    <form>
+      <label for="alert">Demo alert</label>
+      <select id="alert" required>
+        <option value="">Select a demo alert</option>
+        <option value="fixture-clock-alert">Flagged: clock.pe.bin</option>
+        <option value="fixture-process-alert">Flagged: process.pe.bin</option>
+        <option value="fixture-no-file-alert">Flagged: no authorized file</option>
+        <option value="fixture-unflagged-alert">Not flagged: clock.pe.bin</option>
+      </select>
+      <label for="fixture">Select a supplied fixture</label>
+      <input type="file" id="fixture" required>
+      <button type="submit">Run file checks</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="report" aria-label="Flagged file check report"></section>
+  </main>
+</body>
+</html>
