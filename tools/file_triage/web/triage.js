@@ -46,7 +46,7 @@ function renderReport(data) {
     addSection('Validated reporter findings',
       data.rea_findings.map(({ text, references }) => text + ' (' + references.join(', ') + ')'))
   }
-  addText('p', 'REA: ' + data.rea)
+  addText('p', 'Local reporter: ' + data.rea)
 }
 
 input.addEventListener('change', () => {

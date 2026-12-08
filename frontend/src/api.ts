@@ -10,7 +10,13 @@ export interface ScoreExplanation {
   factors: { feature: string; contribution: number }[]
   other_contribution: number
 }
+export interface FlowEvidence {
+  dns_queries: string[]
+  tls: { version: string | null; established: boolean | null } | null
+}
+
 export interface AlertDetail extends Alert {
+  offline_flow_evidence?: FlowEvidence | null
   explanation?: ScoreExplanation | null
 }
 

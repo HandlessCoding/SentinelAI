@@ -96,7 +96,7 @@ class TestLocalFileTriage(unittest.TestCase):
                     self.assertIn("may call", report["inferred"][0]["text"])
                 if ghidra_status == "failed":
                     self.assertIn("Ghidra did not complete; its evidence is unknown.", report["unverified"])
-                self.assertIn("no analyst-connected agent", report["rea"])
+                self.assertIn("local reporter is not enabled", report["rea"])
 
     def test_capa_parser_preserves_positive_and_empty_results(self):
         output = json.dumps({"rules": {"fixture imports GetCurrentProcessId": {"matches": [[0, {}]]}}})
