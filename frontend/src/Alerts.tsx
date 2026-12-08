@@ -1,6 +1,6 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
-import { AlertExplanation } from './AlertExplanation'
+import { AlertDetailsContent } from './AlertDetailsContent'
 import { api, type Alert, type AlertStatus, type OverviewSummary } from './api'
 import { dateTime, percentage, shortId, State, Status, statuses, useCursorPages, useDetailFocus, useResource } from './shared'
 
@@ -150,21 +150,11 @@ export function Alerts({ selected, revision }: { selected?: string; revision: nu
       <div className="panel-heading"><div><h2>Alert details</h2><p>#{shortId(selected)}</p></div><a ref={closeButton} className="icon-button" href="#alerts" aria-label="Close alert details"><X size={20} /></a></div>
       {detail.loading && <State kind="loading" title="Loading alert" />}
       {detail.error && <State kind="error" title="Could not load alert" detail={detail.error} />}
-      {detail.value && <div className="detail-content">
-        <div className="detail-summary"><span className="signal-icon"><ShieldAlert size={22} /></span><div><h3>Suspected attack</h3><Status status={detail.value.investigation_status} /></div></div>
-        <dl className="facts">
-          <div><dt>Attack probability</dt><dd>{percentage(detail.value.attack_probability)}</dd></div>
-          <div><dt>Detected</dt><dd>{dateTime(detail.value.prediction_timestamp)}</dd></div>
-          <div><dt>Model</dt><dd>{detail.value.model_version}</dd></div>
-          <div><dt>Record index</dt><dd>{detail.value.record_index}</dd></div>
-          <div><dt>Batch ID</dt><dd className="mono">{detail.value.batch_id}</dd></div>
-          <div><dt>Alert ID</dt><dd className="mono">{detail.value.id}</dd></div>
-        </dl>
-        <AlertExplanation summary={detail.value.explanation} />
+      {detail.value && <AlertDetailsContent alert={detail.value}>
         <a className="button primary" href={detail.value.incident_id ? '#incidents/' + detail.value.incident_id : '#incidents/new/' + detail.value.id}>
           {detail.value.incident_id ? 'View incident' : 'Create incident'}
         </a>
-      </div>}
+      </AlertDetailsContent>}
     </aside>}
   </section>
 }
