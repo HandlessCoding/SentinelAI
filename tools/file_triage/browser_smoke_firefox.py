@@ -102,7 +102,7 @@ def scan(session, path, symbol):
         "Inferred",
         "Unverified",
         "does not prove execution",
-        "no analyst-connected agent",
+        "local reporter is not enabled",
     ):
         require(value in report, f"{path.name} missing {value!r}.")
     if symbol:
