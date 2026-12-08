@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
-const statuses = ['Current', 'Quiet', 'Falling behind', 'Disconnected', 'Insufficient evidence', 'Insufficient evidence']
+const statuses = ['Current', 'Quiet', 'Falling behind', 'Disconnected', 'Insufficient evidence', 'Insufficient evidence', 'Insufficient evidence']
 const browser = await chromium.launch({ channel: 'msedge' })
 try {
   for (const width of [390, 1280]) {
@@ -22,14 +22,17 @@ try {
     }
     await expect(cards.nth(0).getByText('24', { exact: true })).toBeVisible()
     await expect(cards.nth(0).getByText('0', { exact: true })).toBeVisible()
-    await expect(cards.nth(1).getByText('0', { exact: true })).toHaveCount(2)
+    await expect(cards.nth(1).getByText('0', { exact: true })).toHaveCount(3)
+    await expect(cards.nth(1).getByText('Verified in fixture')).toBeVisible()
+    await expect(cards.nth(5).getByText('Unverified')).toBeVisible()
+    await expect(cards.nth(6).getByText('Verified in fixture')).toBeVisible()
     await page.getByText('How these states are assigned').click()
     await expect(page.getByText('Quiet requires a complete window', { exact: false })).toBeVisible()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(errors, [])
     await page.close()
   }
-  console.log('Edge desktop and mobile: six statuses, zero-traffic distinction, policy disclosure, no overflow or API/external requests.')
+  console.log('Edge desktop and mobile: seven scenarios, zero-traffic distinction, policy disclosure, no overflow or API/external requests.')
 } finally {
   await browser.close()
 }
