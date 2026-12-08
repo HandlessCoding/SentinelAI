@@ -78,7 +78,10 @@ class OfflineTlsEvidence(BaseModel):
 
 class OfflineFlowEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    dns_queries: list[Annotated[str, StringConstraints(min_length=1, max_length=253)]] = Field(max_length=4)
+    dns_queries: list[Annotated[str, StringConstraints(
+        min_length=1, max_length=253,
+        pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+example$",
+    )]] = Field(max_length=4)
     tls: OfflineTlsEvidence | None
 
 

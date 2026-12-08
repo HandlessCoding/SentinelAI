@@ -3,9 +3,10 @@
 import json
 import os
 from pathlib import Path
+from uuid import UUID
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from backend.database import get_engine
@@ -73,6 +74,29 @@ def run(out):
     with client_for(create_app()) as plain:
         login(plain)
         assert "offline_flow_evidence" not in plain.get(f"/alerts/{ids[0]}").raise_for_status().json()
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(TABLE)
+            .where(TABLE.c.alert_id == UUID(ids[0]))
+            .values(
+                payload={"dns_queries": ["private.internal"], "tls": None},
+            )
+        )
+    try:
+        with client_for(make_app(engine)) as client:
+            login(client)
+            malformed = client.get(f"/alerts/{ids[0]}").raise_for_status().json()
+            assert malformed["offline_flow_evidence"] is None
+            assert malformed["attack_probability"] == exact[0]["attack_probability"]
+    finally:
+        with Session(engine) as db, db.begin():
+            db.execute(
+                update(TABLE)
+                .where(TABLE.c.alert_id == UUID(ids[0]))
+                .values(
+                    payload=exact[0]["offline_flow_evidence"],
+                )
+            )
     with client_for(make_app(engine)) as reopened:
         login(reopened)
         assert (

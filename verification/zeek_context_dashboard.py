@@ -8,7 +8,7 @@ from sqlalchemy import JSON, Column, ForeignKey, MetaData, Table, Uuid, select
 from sqlalchemy.orm import Session
 
 from backend.batch_processing import request_digest
-from backend.database import get_engine
+from backend.database import get_engine, get_session
 from backend.investigation_schemas import OfflineFlowEvidence
 from backend.investigations import save_analysis
 from backend.main import create_app, load_local_model
@@ -88,6 +88,12 @@ def make_app(engine):
         raise RuntimeError("Sign-in is required for the offline flow evidence demo.")
     if engine.url.database != FIXTURE_DB or engine.url.host != "127.0.0.1":
         raise ValueError("Offline evidence demo requires its dedicated loopback PostgreSQL database.")
+
+    def preview_session():
+        with Session(engine, expire_on_commit=False) as db:
+            yield db
+
+    app.dependency_overrides[get_session] = preview_session
     return app
 
 
