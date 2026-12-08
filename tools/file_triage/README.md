@@ -30,7 +30,7 @@ Both subprocess deadlines stay unchanged (30 seconds and 90 seconds).
 The report separates observed rule/symbol evidence, inferences with evidence IDs,
 and unverified claims. Match, no match, unavailable, and failed are distinct.
 No match means neither tracked import was found by that tool, not that the
-file is safe. No REA agent is connected. Live traffic, database changes, and
+file is safe. No external agent is connected. Live traffic, database changes, and
 hosted deployment are out of scope.
 
 ## Verification
@@ -52,25 +52,36 @@ then closes both listeners. No driver download or guest networking is needed.
 When checking manually, use the isolated guest browser and verify all three
 [fixture expectations](FIXTURE_EXPECTATIONS.md). Never execute the fixtures.
 For the Chromium smoke script, set `SENTINEL_TRIAGE_SMOKE_TOOLS=1` only if both
-native tools are configured; its default checks the missing-tools path. Do not
-connect the lab to a network to obtain dependencies; stage pinned packages on
-trusted read-only media and eject it before the run.
+native tools are configured; its default checks the missing-tools path. Set
+`SENTINEL_TRIAGE_SMOKE_REPORTER=1` when starting the server with
+`--local-reporter` to check the reporter's browser output. Do not connect the
+lab to a network to obtain dependencies; stage pinned packages on trusted
+read-only media and eject it before the run.
 
-## REA readiness, not an integration
+## Optional local reporter
 
-The local report provides structured evidence IDs and status, but the report
-itself is not an export contract. For a future analyst-connected agent, send
-only an allowlisted projection of tool identifiers, tracked symbols, outcomes,
-and evidence IDs after an explicit analyst action. Exclude file bytes, names,
-paths, raw tool output, and free-form tool details; keep agent access to tools,
-files, and the network out of the report path.
+By default, the standalone dashboard shows its full static report with the
+local reporter off. To additionally highlight findings supported by both capa
+and Ghidra, start the standalone dashboard with:
 
-Before connecting an agent, test that each claim cites existing evidence, that
-a no-match does not become a safety verdict, and that failure, unavailability,
-or tool disagreement cannot be turned into corroboration. A rejected response
-must leave the deterministic report usable. The current tests cover these
-distinctions for local output only; no agent, transport, or response validator
-has been exercised.
+```text
+python -B -m tools.file_triage.dashboard --local-reporter
+```
+
+The reporter runs only after an analyst clicks **Run file checks** on an
+approved fixture. It is deterministic and runs in the same Python process.
+It receives only immutable evidence IDs, not bytes, filenames, paths, raw
+tool output, or observation prose. It does not use a model, network, new
+subprocess, or external agent. Every selected evidence group must exactly
+match an existing inference, and displayed text comes from the static report.
+Single-tool evidence remains visible in that report without being highlighted.
+If nothing qualifies or the reporter fails or returns an invalid selection,
+the full static report remains visible.
+
+An external analyst-connected agent and evidence export are not part of
+this feature. Do not upload private files or submit new fixtures.
+
+## Native static tool verification
 
 ### December 7 isolated run
 
@@ -101,13 +112,12 @@ fixture, so the final code keeps the previously supported capa JSON backend.
 The per-tool deadlines stayed at 30 and 90 seconds. Retesting the final code
 locally yielded eight focused passes. No external REA connection was tested.
 
-## Fake reporter validation
+## Reporter verification
 
-The test-only reporter is injected in process; the shipped local command
-does not connect an agent. It receives a copy of the observed evidence and
-can select only exact evidence groups already supporting a local inference.
-It cannot add its own text or turn a no-match or failed check into a finding.
-A missing, invalid, or failed reporter leaves the static report available.
-This verifies the API contract for the fake only, not an external REA.
+The tests cover the shipped opt-in mode and inject deliberately failing and
+malformed local callbacks to verify that the static report survives. A
+loopback Edge run with simulated static-tool outputs verified reporter off,
+corroborated findings, no selection, failure fallback, and fixture rejection.
+That run did not invoke native static tools or execute a fixture.
 
 Run: `python -m unittest discover -s tests -p "test_local*triage*.py"`.
