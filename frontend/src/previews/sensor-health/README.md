@@ -1,36 +1,40 @@
 # Sensor health assessment, local preview
 
-The existing Traffic page already lists ingestion status, pending bytes, errors,
-last successful update, and last flow. This preview does not replace or duplicate
-that monitoring endpoint. It demos how a higher-level assessment might distinguish
-**zero alerts while flows are arriving**, **verified quiet**, **processing lag**,
-**a missing heartbeat**, and **insufficient evidence**.
+The Traffic page shows ingestion worker health, not capture coverage. This
+standalone preview tests a separate assessment on bundled synthetic inputs.
+It does not change the production dashboard or monitoring endpoint.
 
-All inputs are in-memory synthetic samples at a fixed UTC instant. The preview
-compares sample age, heartbeat age, measured processing delay, input readiness, and
-a full five-minute observation window with known flow and alert counts. The policy
-uses strict greater-than comparisons: 30 s to flag stale observations, 15 s for
-the heartbeat (mirrors the worker health freshness check), and 5 s for processing
-delay (inspired by the G37 normal-load lab bound, not a production target).
-Heartbeat age is evaluated at sample time so an older, otherwise usable sample
-does not manufacture evidence of a disconnect. A stale/missing/inconsistent
-sample cannot confirm a disconnect. A stale heartbeat
-in a fresh sample indicates a disconnected worker, not proof of a network outage.
-Known lag takes priority over an incomplete flow-count window; unknown readiness
-or delay remains inconclusive. For this preview, processing delay is the age of
-the oldest known pending complete record, or zero only when no work is pending.
-Quiet requires complete zero-flow and zero-alert evidence plus zero pending work.
+The five-minute half-open window ends at the sample timestamp. Quiet requires
+ordered, positive-length contiguous receipts covering that exact window for
+one named observation point, with finalized output, zero observed drops and
+zero rejected rows on each receipt, and zero accepted flows, alerts and
+pending records for the same observation point and window. Missing bounds,
+gaps, overlaps, cross-source evidence, unfinalized data and unknown loss
+counters fail closed. Timestamps must round-trip as exact UTC ISO 8601 in
+whole seconds or millisecond precision. Non-boolean readiness and invalid
+receipt structures do not certify quiet. An explicit pending count is required: zero age is not
+proof of no work. Counts are fixture inputs, not measurements. "Quiet"
+describes only that observation point and window, never network-wide health.
 
-Alternatives rejected for the preview: last flow or zero alerts alone (cannot
-distinguish an idle link from lost data); pending bytes alone (does not measure
-the age of pending data); live endpoint expansion (the current backend doesn't
-provide all required timing and coverage evidence). Production thresholds and
-coverage semantics, including scoring versus rule findings, need separate approval
-and validation. No real sensors, ingestion, database changes, or model changes.
+The 30-second sample limit, 15-second heartbeat limit, and 5-second
+processing delay limit are preview settings. A stale sample is inconclusive;
+a stale heartbeat on a fresh sample indicates a worker that is not reporting,
+not a network outage. Known excessive processing delay may be reported even
+when capture coverage is unknown.
 
-From the checkout's `frontend` directory, run
+**Not operationally verified.** The existing monitoring endpoint counts rows
+by ingestion time across sources and its findings are not model alerts.
+Heartbeat and backlog bytes neither attest to continuous capture nor prove
+that all records for an observation window are finalized and processed.
+A future authorized observer must supply independently trusted per-source
+receipts, align the clock/bounds and scoring pipeline, distinguish unknown
+loss from measured zero, account for late and open flows, and reconcile
+complete input against committed flow, alert and pending counts. Until then
+neither zero rows nor a healthy worker can support a live quiet claim.
+
+From the checkout’s `frontend` directory, run
 `npm exec -- vite --config sensor-health-preview.vite.config.ts` and open
 http://127.0.0.1:5194/sensor-health-preview.html. Stop it with Ctrl+C.
-With the preview running, `node src/previews/sensor-health/check.mjs` runs the
-desktop/mobile Edge smoke. `npm test` runs the policy regressions and dashboard
-suite. The regular production build has no preview entry or fixture imports.
+`node src/previews/sensor-health/check.mjs` exercises Edge desktop and mobile;
+`npm test` runs the policy regressions and dashboard suite. The regular
+production build does not load this preview or its fixtures.
