@@ -163,6 +163,7 @@ venv.bak/
 # Local datasets, lab captures, and trained models
 /data/
 /artifacts/
+/local-research/
 *.pcap
 *.pcapng
 *.pcap.gz

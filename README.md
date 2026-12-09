@@ -35,6 +35,14 @@ and environment validation remains pending for live flow performance.
 [Offline import](docs/DATABASE_SETUP.md#import-reviewed-zeek-flows-offline) ·
 [Continuous ingestion](docs/DATABASE_SETUP.md#run-continuous-zeek-ingestion)
 
+Recent offline experiments tested whole recordings rather than randomly
+splitting individual flows. One corrected CIC-IDS2017 recording reached
+**99.39% accuracy**, **99.66% attack recall**, and **0.85% false positives**.
+On a separate benign-only recording, the same candidate reached **1.16% false
+positives**, missing the under-1% target. These are development results, not
+live performance; the packaged Level 1 model and threshold are unchanged.
+[Recording-separated results and next validation gate](docs/research/level-2/RECORDING_VALIDATION_2026-12-09.md)
+
 ## Architecture and technologies
 
 ```mermaid
