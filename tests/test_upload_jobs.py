@@ -1,7 +1,9 @@
 """Verify resumable uploads through the API with a disposable database."""
 
+import csv
 import os
 import unittest
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
@@ -17,6 +19,7 @@ from backend.models import UploadChunk, UploadJob
 from backend.request_limits import MAX_JSON_BYTES
 from backend.schemas import example_record
 from backend.upload_job_worker import process_next
+from backend.upload_jobs import MAX_CHUNK_BYTES
 from test_local_auth import ORIGIN, PASSWORD, password_verifier
 
 
@@ -34,7 +37,7 @@ class UploadJobTests(unittest.TestCase):
         UploadChunk.__table__.create(self.engine)
         self.path = f"/upload-jobs/{uuid4()}"
         self.headers = {"Origin": ORIGIN}
-        self.create_body = {"source_digest": "a" * 64}
+        self.create_body = {"source_digest": "a" * 64, "csv_framing": "v2"}
 
     def open_client(self, mode="enabled", auth="required"):
         config = {
@@ -66,12 +69,19 @@ class UploadJobTests(unittest.TestCase):
             self.open_client(auth="disabled")
         with self.open_client() as http:
             self.assertEqual(http.put(self.path, json=self.create_body, headers=self.headers).status_code, 401)
+            self.assertEqual(http.get("/upload-jobs/active").status_code, 401)
+            self.assertEqual(http.post(f"{self.path}/discard", headers=self.headers).status_code, 401)
         http = self.authenticated_client()
         self.assertEqual(http.put(self.path).status_code, 403)
+        self.assertEqual(http.post(f"{self.path}/discard", headers={"Origin": "https://elsewhere.invalid"})
+                         .status_code, 403)
 
     def test_queues_contiguously_and_seals_idempotently(self):
         http = self.authenticated_client()
-        expected = {"job_id": self.path.rsplit("/", 1)[1], "status": "uploading", "chunk_count": 0, "record_count": 0}
+        expected = {
+            "job_id": self.path.rsplit("/", 1)[1], "status": "uploading", "chunk_count": 0, "record_count": 0,
+            "chunk_byte_limit": MAX_CHUNK_BYTES,
+        }
         created = http.put(self.path, json=self.create_body, headers=self.headers)
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.json(), expected)
@@ -129,6 +139,21 @@ class UploadJobTests(unittest.TestCase):
         self.assertEqual(http.get(f"/upload-jobs/{uuid4()}").status_code, 404)
         self.assertEqual(http.get(self.path).json()["record_count"], 0)
 
+    def test_resume_keeps_legacy_csv_framing_even_when_new_client_requests_v2(self):
+        http = self.authenticated_client()
+        legacy = http.put(self.path, json={"source_digest": "a" * 64}, headers=self.headers)
+        self.assertEqual(legacy.json()["chunk_byte_limit"], MAX_JSON_BYTES)
+        http.put(f"{self.path}/chunks/1", json={"records": [example_record]}, headers=self.headers).raise_for_status()
+        resumed = http.put(self.path, json=self.create_body, headers=self.headers)
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual((resumed.json()["chunk_byte_limit"], resumed.json()["chunk_count"]), (MAX_JSON_BYTES, 1))
+        rejected = http.put(
+            f"{self.path}/csv-chunks/2", content=b"x" * (MAX_JSON_BYTES + 1),
+            headers={**self.headers, "Content-Type": "text/csv"},
+        )
+        self.assertEqual(rejected.status_code, 413)
+        self.assertEqual(http.get(self.path).json()["chunk_count"], 1)
+
     def test_scores_before_sealing_and_recovers_only_the_failed_chunk(self):
         http = self.authenticated_client()
         http.put(self.path, json=self.create_body, headers=self.headers).raise_for_status()
@@ -157,7 +182,68 @@ class UploadJobTests(unittest.TestCase):
             self.assertTrue(process_next(db, model))
             self.assertFalse(process_next(db, model))
         self.assertEqual(model.predict.call_count, 3)
-        self.assertEqual(http.get(first).json()["predictions"], result)
-        self.assertEqual(http.get(second).json()["predictions"], result)
+        self.assertEqual(http.get(first).json()["predictions"], [])
+        self.assertEqual(http.get(second).json()["predictions"], [])
         self.assertEqual(http.get(f"{self.path}/progress").json()["scored_records"], 2)
         self.assertEqual(http.put(first, json=body, headers=self.headers).status_code, 200)
+
+    def test_active_slot_blocks_other_uploads_until_discard_and_preserves_findings(self):
+        http = self.authenticated_client()
+        other_path = f"/upload-jobs/{uuid4()}"
+        self.assertIsNone(http.get("/upload-jobs/active").json()["upload"])
+        http.put(self.path, json=self.create_body, headers=self.headers).raise_for_status()
+        body = {"records": [example_record, example_record]}
+        first = f"{self.path}/chunks/1"
+        second = f"{self.path}/chunks/2"
+        http.put(first, json=body, headers=self.headers).raise_for_status()
+        http.put(second, json=body, headers=self.headers).raise_for_status()
+        self.assertEqual(http.get("/upload-jobs/active").json()["upload"]["chunk_count"], 2)
+        self.assertEqual(http.put(other_path, json=self.create_body, headers=self.headers).status_code, 409)
+        flagged = {"label": 1, "classification": "suspected_attack", "attack_probability": 0.9}
+        model = SimpleNamespace(model_version="fixture", decision_threshold=0.5,
+                                predict=lambda _: [{"label": 0}, flagged])
+        with Session(self.engine) as db:
+            self.assertTrue(process_next(db, model))
+        for _ in range(2):
+            discarded = http.post(f"{self.path}/discard", headers=self.headers)
+            self.assertEqual(discarded.json()["status"], "discarded")
+        self.assertEqual(http.get(first).json()["predictions"], [{**flagged, "record_number": 2}])
+        self.assertEqual(http.get(second).status_code, 404)
+        self.assertEqual(http.put(second, json=body, headers=self.headers).status_code, 409)
+        self.assertEqual(http.put(other_path, json=self.create_body, headers=self.headers).status_code, 201)
+
+    def test_sealing_keeps_slot_until_scoring_finishes(self):
+        http = self.authenticated_client()
+        http.put(self.path, json=self.create_body, headers=self.headers).raise_for_status()
+        http.put(f"{self.path}/chunks/1", json={"records": [example_record]}, headers=self.headers).raise_for_status()
+        sealed = http.put(f"{self.path}/finish", json={"chunk_count": 1}, headers=self.headers)
+        self.assertEqual(sealed.json()["status"], "sealed")
+        self.assertIsNotNone(http.get("/upload-jobs/active").json()["upload"])
+        model = SimpleNamespace(model_version="fixture", decision_threshold=0.5,
+                                predict=lambda _: [{"label": 0}])
+        with Session(self.engine) as db:
+            self.assertTrue(process_next(db, model))
+        self.assertEqual(http.get(self.path).json()["status"], "complete")
+        self.assertIsNone(http.get("/upload-jobs/active").json()["upload"])
+        self.assertEqual(http.post(f"{self.path}/discard", headers=self.headers).status_code, 409)
+
+    def test_csv_chunk_accepts_more_than_preview_limit_and_rejects_row_and_byte_overflow(self):
+        http = self.authenticated_client()
+        http.put(self.path, json=self.create_body, headers=self.headers).raise_for_status()
+        path = f"{self.path}/csv-chunks/1"
+        headers = {**self.headers, "Content-Type": "text/csv"}
+        fixture = StringIO()
+        writer = csv.DictWriter(fixture, fieldnames=[*example_record, "id"], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows([{**example_record, "id": "x" * 30_000}] * 100)
+        accepted = fixture.getvalue()
+        self.assertGreater(len(accepted), MAX_JSON_BYTES)
+        writer.writerow(example_record)
+        with patch("backend.csv_uploads.validated_batch") as validate:
+            self.assertEqual(http.put(path, content=fixture.getvalue(), headers=headers).status_code, 413)
+            validate.assert_not_called()
+        self.assertEqual(http.put(path, content=b"x" * (MAX_CHUNK_BYTES + 1), headers=headers).status_code, 413)
+        self.assertEqual(http.post("/csv/preview", content=accepted, headers=headers).status_code, 413)
+        result = http.put(path, content=accepted, headers=headers)
+        self.assertEqual(result.status_code, 201, result.text)
+        self.assertEqual(result.json()["record_count"], 100)

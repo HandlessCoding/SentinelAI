@@ -3,6 +3,7 @@
 import argparse
 import logging
 import time
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -40,28 +41,55 @@ def score_chunk(chunk, model, previous_model_version, previous_threshold):
     chunk.status = "succeeded"
 
 
+def next_job(db: Session):
+    # Acquire the job lock before touching chunks, as enqueue/retry/discard do.
+    queued = select(UploadChunk.job_id).where(
+        UploadChunk.job_id == UploadJob.id, UploadChunk.status == "queued",
+    ).exists()
+    return db.scalar(
+        select(UploadJob)
+        .where(UploadJob.discarded_at.is_(None), UploadJob.finished_at.is_(None), queued)
+        .order_by(UploadJob.created_at, UploadJob.id)
+        .limit(1)
+        .with_for_update()
+    )
+
+
 def process_next(db: Session, model) -> bool:
-    """Claim and finish a chunk atomically. An interrupted transaction leaves it queued."""
+    """Score a queued chunk and advance its durable progress atomically."""
     with db.begin():
+        job = next_job(db)
+        if job is None:
+            return False
         chunk = db.scalar(
             select(UploadChunk)
-            .where(UploadChunk.status == "queued")
-            .order_by(UploadChunk.job_id, UploadChunk.ordinal)
+            .where(UploadChunk.job_id == job.id, UploadChunk.status == "queued")
+            .order_by(UploadChunk.ordinal)
             .limit(1)
-            .with_for_update(skip_locked=True)
         )
         if chunk is None:
             return False
-        # Serialize model selection within one job, including across worker processes.
-        db.get(UploadJob, chunk.job_id, with_for_update=True)
         previous = db.execute(
             select(UploadChunk.model_version, UploadChunk.decision_threshold)
-            .where(UploadChunk.job_id == chunk.job_id, UploadChunk.status == "succeeded")
+            .where(UploadChunk.job_id == job.id, UploadChunk.status == "succeeded")
             .limit(1)
         ).first()
         version, threshold = previous if previous is not None else (None, None)
         score_chunk(chunk, model, version, threshold)
+        if chunk.status == "succeeded":
+            advance_scored(job, chunk)
         return True
+
+
+def advance_scored(job, chunk):
+    if job.flagged_only:
+        chunk.predictions = [
+            {**prediction, "record_number": chunk.first_record + offset}
+            for offset, prediction in enumerate(chunk.predictions) if prediction["label"] == 1
+        ]
+    job.scored_records += chunk.record_count
+    if job.sealed_at is not None and job.scored_records == job.record_count:
+        job.finished_at = datetime.now(UTC)
 
 
 def main():

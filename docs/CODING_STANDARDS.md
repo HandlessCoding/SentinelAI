@@ -5,6 +5,48 @@ Preserve established serialized names, migrations, and research fingerprints.
 Keep review focused on correctness, recovery, compatibility, security, and
 testable behavior. Update this guide, the pins, and CI when the stack changes.
 
+## Power of Ten reliability principles
+
+Follow the applicable principles in Gerard Holzmann's
+[Power of Ten](https://spinroot.com/gerard/pdf/Power_of_Ten.pdf) for new or
+changed production code. The original rules target safety-critical C; this
+project does not claim literal compliance across Python, TypeScript and Rust.
+When a rule needs adaptation, document the reason, the actual guarantee, and
+the test or review that checks it. Do not claim a resource bound without
+identifying the unit being bounded.
+
+1. Prefer direct control flow; avoid recursion or hidden dispatch where they
+   make a boundary hard to verify.
+2. Bound work per request, chunk, transaction, and retry. Long-running
+   services need a clear stop condition and bounded units of work; note
+   what remains dependent on input size, I/O, or an operational deadline.
+3. Cap live buffers and collections at the point that retains data. Prefer
+   reuse and incremental processing. Runtime allocation is expected in the
+   current stacks; do not call a byte or row cap a heap bound.
+4. Keep functions small and focused. Treat roughly 60 lines as a review
+   trigger, not a mechanical limit across languages or layout styles.
+5. Check meaningful invariants and define the failure outcome. For
+   nontrivial functions, use the paper's two checks per function on average
+   as a review target, not a quota. Check independent assumptions when they
+   exist rather than duplicating checks. Use runtime checks for correctness
+   boundaries, not Python `assert` when the check must survive optimized
+   execution.
+6. Keep state in the smallest practical scope and make its owner clear.
+7. Validate inputs at the boundary and handle meaningful return values,
+   errors, cancellation, and partial failures.
+8. Keep macros and conditional code simple. Treat feature flags as distinct
+   supported paths and test the relevant enabled and disabled states.
+9. Avoid unnecessary low-level indirection and unsafe code. Review any
+   proposed unsafe or native boundary separately.
+10. Run the required compiler, lint, type, and test checks. Do not turn a
+    failing diagnostic into an advisory or weaken a required check to pass review.
+
+For ingest changes, test the bound and one over it, and verify cancellation
+or interruption if it can leave partial work. A bound on each resumable
+CSV request must not impose the ordinary preview's whole-file cap on the
+resumable workflow. See the [repository audit](POWER_OF_TEN_AUDIT.md) for
+current evidence and open deviations.
+
 ## Python
 
 Use Python 3.12 conventions, descriptive names, explicit error handling, and
@@ -21,7 +63,7 @@ edits. Treat any new enabled diagnostic as a failed check.
 & .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-dev.txt
 & .\.venv\Scripts\python.exe -m ruff check backend migrations ml tests verification tools/herdr
 & .\.venv\Scripts\python.exe -m ruff format --check backend/database.py tests/test_database.py
-& .\.venv\Scripts\python.exe -m ruff check --select C901 --exit-zero backend
+& .\.venv\Scripts\python.exe -m ruff check --select C901 backend
 & .\.venv\Scripts\python.exe -m pip_audit --progress-spinner off --timeout 15
 ```
 
@@ -51,29 +93,35 @@ npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
-npm.cmd audit --audit-level=high
+npm.cmd audit --audit-level=info
 ```
 
-## Report-only checks and promotion
+## Required checks and benchmark observations
 
-| Check | Initial scope and promotion criteria |
-| --- | --- |
-| Pyright standard mode | Database, request limits, and batch processing. Require a zero-diagnostic baseline on Windows and Linux before enabling the CI gate. Assess additional files individually. |
-| Complexity | Report Python backend and TypeScript functions above 10. Start with 3 Python and 11 frontend functions above the threshold. Review each newly introduced or worsened breach. Gate zero new breaches once the baseline can distinguish individual functions across edits. |
-| React exhaustive dependencies | Report the 6 existing warnings where a revision intentionally changes a callback's identity to trigger a reload. Preserve refresh tests before tightening the rule. Gate zero new warnings after recording narrow, reviewed exceptions for intentional triggers. |
-| jscpd exact duplication | Report blocks of at least 6 lines and 50 tokens in the backend and frontend production sources. The initial scan found 0 clones in 23 files. After establishing comparable results on at least three matched CI runs, enforce zero new reviewed production clones using the same options and the base revision. |
-| Python dependency advisories | `pip-audit` reports on the installed dependency tree, including transitive releases. Review new reachable high-impact findings before merging changes that introduce them. Move to enforcement when advisory baseline and service reliability are established, with zero unreviewed high-impact findings. Record any temporary exception with an owner, rationale, and expiry. |
+Pull requests must pass the required checks against current main. The Python
+dependency audit checks the installed tree, including transitive dependencies,
+and fails on an advisory or an audit error. Pyright standard mode checks the
+database, request limits, and batch processing. Exact-duplication scanning
+allows no reported clones of at least 6 lines and 50 tokens in backend and
+frontend production sources. Benchmark setup and correctness assertions must
+pass; timings are observations, not pass/fail budgets.
 
-From the repository root after installing both dependency sets, run the Pyright
-and duplication probes locally using the lockfile tools.
+Backend and frontend complexity, React exhaustive dependencies, and other
+configured lint/type diagnostics are blocking. Do not remove a reload
+trigger without verifying refresh behavior. Benchmark timing measurements
+do not have a pass threshold; setup failures and failed correctness checks
+remain blocking.
 
-```powershell
-& .\frontend\node_modules\.bin\pyright.cmd --pythonpath .\.venv\Scripts\python.exe
-& .\frontend\node_modules\.bin\jscpd.cmd --min-lines 6 --min-tokens 50 --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**' --fail-on-empty --no-colors --no-tips backend frontend/src
-```
+From the repository root after installing both dependency sets, run the scoped
+Pyright and duplication checks locally using the lockfile tools.
 
-JavaScript advisory results at high or critical severity fail CI. The scanner
-reports lower severities for review. Gitleaks scans checked-out commit history,
+~~~~powershell
+& .\frontend\node_modules\.bin\pyright.cmd --warnings --pythonpath .\.venv\Scripts\python.exe
+& .\frontend\node_modules\.bin\jscpd.cmd --min-lines 6 --min-tokens 50 --threshold 0 --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**' --fail-on-empty --no-colors --no-tips backend frontend/src
+~~~~
+
+JavaScript dependency advisories fail CI at every reported severity.
+Gitleaks scans checked-out commit history,
 including merge commit patches, with secret values redacted. It fails on findings
 and uses the pinned default rules independently of checkout-local ignore files.
 Prefer native GitHub secret scanning and push protection to catch credentials before they
@@ -84,12 +132,19 @@ transaction outcomes, exact retries, file recovery, browser behavior, and access
 boundaries. Use profiles and reproducible benchmarks for resource and latency
 claims. [G37 verification cases](RELIABILITY_TESTING.md#g37-verification-to-implement)
 
-## Future Rust components
+## Rust experimental components
 
-When Rust enters the repository, pin the toolchain and add `cargo fmt --check`,
-`cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`,
-and RustSec dependency auditing against the committed lockfile to CI. Exercise
-supported feature sets. Require independent review of `unsafe` invariants and
-failure cases, with focused tests and benchmarks for performance-sensitive paths.
+The standalone Zeek parser pins Rust 1.94.0, rustfmt, and Clippy in its
+toolchain file. Commit its Cargo.lock. CI builds the release binary,
+checks formatting, denies Clippy warnings, runs locked tests and the
+Python differential harness, and audits the lockfile with cargo-audit
+0.23.0 (warnings denied). Keep these checks enforced for Rust changes.
+The first parser forbids unsafe code. Review input bounds, exact number
+conversion, and failure cases; document dependency provenance and
+repeatable performance evidence for parser changes. Exercise supported
+feature sets and independently review unsafe invariants in any future crate
+that permits unsafe code. Do not connect the
+prototype to the operational worker without separate approval.
+
 For every new language, add its pinned tools, CI checks, and stack-specific
 review requirements with the first component.

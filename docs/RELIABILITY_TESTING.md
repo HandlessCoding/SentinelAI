@@ -54,7 +54,7 @@ The timed restart observer proves six unread lines across two log generations an
 
 CI runs the Linux recovery tests and a Chromium test against the built dashboard, a loopback FastAPI server, and a migrated disposable PostgreSQL schema. The browser test rotates a synthetic log and drops a response after the second CSV batch commits. It checks the retried alert IDs and the database counts. To reproduce locally, run the existing frontend installation and build, use `npx playwright install chromium --only-shell` in `frontend`, and set `SENTINELAI_G37_BROWSER=1` for `python -B -m unittest discover -s tests -p test_g37_browser.py -v` from the repository root.
 
-The report-only Linux benchmark uses `SENTINELAI_G37_BENCHMARK=1` with that same unittest command and pattern `test_g37_benchmark.py`. CI repeats it five times with fresh schemas. Each `G37_BENCHMARK` record identifies the pinned run environment, monotonic persistence bounds, a paced 200 flows/s input, 10,000- and 25,000-row burst load, API query percentiles, PostgreSQL execution and buffer observations, and recorded backlog. CPU and peak RSS cover the worker and Python harness in the same process. The benchmark establishes synthetic regression evidence. The guest, packet, and native Zeek acceptance evidence comes from the separately authorized pilot.
+The Linux benchmark uses `SENTINELAI_G37_BENCHMARK=1` with that same unittest command and pattern `test_g37_benchmark.py`. CI repeats it five times with fresh schemas. Setup and correctness failures fail the job; latency and resource measurements remain report-only. Each `G37_BENCHMARK` record identifies the pinned run environment, monotonic persistence bounds, a paced 200 flows/s input, 10,000- and 25,000-row burst load, API query percentiles, PostgreSQL execution and buffer observations, and recorded backlog. CPU and peak RSS cover the worker and Python harness in the same process. The benchmark establishes synthetic regression evidence. The guest, packet, and native Zeek acceptance evidence comes from the separately authorized pilot.
 
 The original 100,000-row synthetic tier exceeded its 90-second drain observation window. It produced no verified completion time or capacity result at that size. The five-trial 10,000- and 25,000-row baseline completed on the hosted Linux runner. Check that a single larger trial fits the observation and job budgets before adopting a higher tier. [Timeout evidence](https://github.com/HandlessCoding/SentinelAI/actions/runs/45044367748/job/137275607101) · [Five-trial baseline](https://github.com/HandlessCoding/SentinelAI/actions/runs/45044724909/job/137276706610)
 
@@ -67,6 +67,30 @@ The original 100,000-row synthetic tier exceeded its 90-second drain observation
 | Accessibility and keyboard | Run axe in the browser for Traffic, CSV, Alerts, and Incidents, with zero unresolved serious or critical violations in these flows. Use Tab, Shift+Tab, Enter, and Escape to verify skip navigation, menu operation, visible focus, labels, status announcements, and focus return from detail views. Exercise desktop and a narrow viewport. |
 
 Use synthetic fixtures, a database created for the test, explicit waits on committed observations, and controlled response failures. Save expected keys and counts, migration revision, test/browser versions, sanitized logs, and timing traces. The existing Chromium harness covers synthetic ingestion, pagination, and CSV retry. Python tests cover worker recovery. Use the acceptance cases above to track additional browser coverage and separately authorized pilot checks. [Existing Python integration cases](../tests/test_zeek_stream.py) · [Existing browser-component cases](../frontend/src/reliability.test.tsx)
+
+### Continuous worker batch pacing
+
+The worker uses its committed source-health result to choose the delay for the next
+transaction. A connected-sensor source in `ready` status may use a 5 ms pause
+when it just advanced and still has unread bytes. After eight consecutive short
+pauses it uses the usual 50 ms pause once. Other productive batches, including
+recorded replay and a pending rotation, retain 50 ms. No byte progress or an
+unsuccessful database transaction retains the 1 s delay. An unfinished line can
+produce one short follow-up after earlier progress, but retries without progress
+use the normal idle delay. The decision adds no database query and does not
+change transaction boundaries, batch sizes, checkpoints, or flow keys.
+
+Worker-loop tests verify the delays without depending on the clock and read the
+committed data from a separate session. The synthetic 50 ms versus 5 ms
+diagnostic justified testing backlog-aware pacing, not lowering the idle delay.
+In the synthetic lab, the implemented policy lowered one 25,000-line burst
+from 35.29 s to 25.82 s (+36.7% committed throughput). Two 10,000-line
+pairs showed a median gain of 29.4%. In one 200-input-lines/s synthetic window
+per version, p95 time to an independently observed commit was 1.09 s before
+and 1.12 s after; max was 1.20 s after. The same records and final offsets
+committed in each pair. These short Debian 13/PostgreSQL 17.12 runs do not
+verify live capacity or multi-source database load. Keep the separate G37
+normal-load, recovery, and resource criteria.
 
 ### Reproducible benchmark baseline
 

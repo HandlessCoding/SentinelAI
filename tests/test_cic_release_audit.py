@@ -74,6 +74,21 @@ class CicReleaseAuditTests(unittest.TestCase):
         self.assertEqual(report["issues"]["invalid_timestamp"], 1)
         self.assertEqual(report["column_quality"]["Flow Bytes/s"]["counts"], {"nonfinite": 1})
 
+    def test_clock_summary_keeps_file_order_checks_and_rounded_end_separate(self):
+        self.write_zip({0: [
+            self.row(0, **{"Timestamp": "2017-07-03 23:59:59.999999", "Flow Duration": "2"}),
+            self.row(0, Timestamp="2017-07-03 01:02:03"),
+            self.row(0, Timestamp="invalid"),
+        ]})
+        monday = audit_archive(self.path)["members"]["Monday"]
+        self.assertEqual(monday["issues"]["timestamp_backsteps_in_file_order"], 1)
+        self.assertEqual(monday["issues"]["native_end_crosses_clock_day"], 1)
+        self.assertEqual(monday["native_clock"]["first_start"], "2017-07-03 01:02:03")
+        self.assertEqual(monday["native_clock"]["latest_end_from_native_duration"], "2017-07-04 00:00:00.000001")
+        self.assertEqual(monday["native_clock"]["hourly_class_counts"], {
+            "2017-07-03 01:00": {0: 1}, "2017-07-03 23:00": {0: 1},
+        })
+
     def test_rejects_archive_with_extra_member(self):
         self.write_zip(extra_member=True)
         with self.assertRaisesRegex(ValueError, "exactly the five"):

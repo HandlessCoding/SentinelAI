@@ -5,6 +5,10 @@ on: [push, pull_request]
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   python:
     name: Python and PostgreSQL
@@ -38,12 +42,16 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12.3"
-      - name: Install pinned Python dependencies
+      - name: Check Python lock freshness
+        run: python -B -m verification.check_python_locks
+      - name: Install locked Python dependencies
         run: |
-          python -m pip install pip==26.3
-          python -m pip install --only-binary=:all: -r ml/requirements-baseline.txt -r backend/requirements.txt
-          python -m pip install --only-binary=:all: -r requirements-dev.txt
+          python -m venv .ci-python
+          source .ci-python/bin/activate
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/pip-bootstrap.txt
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/ubuntu-24.04-x64-dev.txt
           python -m pip check
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - name: Check Python lint and adopted formatting
         run: |
           python -m ruff check backend migrations ml tests verification tools/herdr
@@ -53,10 +61,9 @@ jobs:
         run: |
           python -m ruff format --check tools/herdr
           python -B -m unittest discover -s tools/herdr -v
-      - name: Report backend complexity above 10
-        run: python -m ruff check --select C901 --exit-zero backend
-      - name: Report Python advisories for installed dependencies
-        continue-on-error: true
+      - name: Enforce backend complexity at most 10
+        run: python -m ruff check --select C901 backend
+      - name: Check Python advisories for installed dependencies
         run: python -m pip_audit --progress-spinner off --timeout 15
       - name: Test Python and database migrations
         run: python -B -m unittest discover -s tests -v
@@ -77,10 +84,11 @@ jobs:
           SENTINELAI_G37_BROWSER: "1"
         run: python -B -m unittest discover -s tests -p test_g37_browser.py -v
   g37-benchmark:
+    # Keep the job name stable for the main ruleset. Timings are report-only;
+    # setup errors and failed correctness assertions must fail the check.
     name: G37 synthetic benchmark (report only)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    continue-on-error: true
     services:
       postgres:
         image: postgres:18.7-bookworm
@@ -111,8 +119,12 @@ jobs:
           python-version: "3.12.3"
       - name: Install the pinned worker and API dependencies
         run: |
-          python -m pip install pip==26.3
-          python -m pip install --only-binary=:all: -r ml/requirements-baseline.txt -r backend/requirements.txt
+          python -m venv .ci-python
+          source .ci-python/bin/activate
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/pip-bootstrap.txt
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/ubuntu-24.04-x64-runtime.txt
+          python -m pip check
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - name: Report five matched synthetic G37 benchmarks
         timeout-minutes: 7
         env:
@@ -141,7 +153,7 @@ jobs:
       - name: Install lockfile dependencies
         run: npm ci
       - name: Check JavaScript dependency advisories
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=info
       - name: Check adopted frontend formatting
         run: npm run format:check
       - name: Check typed lint, React Hooks, and JSX accessibility
@@ -150,25 +162,48 @@ jobs:
         run: npm test
       - name: Check TypeScript and build
         run: npm run build
-      - name: Report production Python and TypeScript duplication
-        continue-on-error: true
+      - name: Check production Python and TypeScript duplication
         working-directory: .
         run: >-
           frontend/node_modules/.bin/jscpd --min-lines 6 --min-tokens 50
           --format python,typescript,tsx --ignore '**/*.test.ts,**/*.test.tsx,**/__pycache__/**'
-          --fail-on-empty --no-colors --no-tips backend frontend/src
+          --threshold 0 --fail-on-empty --no-colors --no-tips backend frontend/src
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        id: pyright-python
-        continue-on-error: true
         with:
           python-version: "3.12.3"
-      - name: Report Pyright diagnostics for selected backend modules
-        if: steps.pyright-python.outcome == 'success'
-        continue-on-error: true
+      - name: Install locked Python types and runtime dependencies
         working-directory: .
         run: |
-          python -m pip install --only-binary=:all: -r backend/requirements.txt -r ml/requirements-baseline.txt
-          frontend/node_modules/.bin/pyright --pythonpath "$(command -v python)"
+          python -m venv .ci-python
+          source .ci-python/bin/activate
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/pip-bootstrap.txt
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/ubuntu-24.04-x64-runtime.txt
+          python -m pip check
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+      - name: Check types for selected backend modules
+        working-directory: .
+        run: frontend/node_modules/.bin/pyright --warnings --pythonpath "$(command -v python)"
+
+  python-windows:
+    name: Python lock smoke on Windows
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12.3"
+      - name: Install and verify the Windows lock in a clean environment
+        run: |
+          python -m venv .ci-python
+          source .ci-python/Scripts/activate
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/pip-bootstrap.txt
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-locks/windows-x64-dev.txt
+          python -m pip check
+          python -c 'import fastapi, numpy, psycopg, sklearn; assert psycopg.pq.__impl__ == "binary"'
+          python -m pip_audit --progress-spinner off --timeout 15
 
   secrets:
     name: Secret scanning

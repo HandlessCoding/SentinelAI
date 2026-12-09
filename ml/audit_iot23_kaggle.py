@@ -106,6 +106,47 @@ class CohortOverlap(Overlap):
         return result
 
 
+def _read_capture_timing(row, name, issues):
+    """Parse start and duration independently for coverage diagnostics."""
+    clock = duration = None
+    try:
+        clock = nanoseconds(row[0])
+    except ValueError:
+        issues["invalid_timestamp"] += 1
+    if row[8] in MISSING:
+        issues[f"duration_unset_{name}"] += 1
+    else:
+        try:
+            duration = nanoseconds(row[8])
+        except ValueError:
+            issues[f"duration_invalid_{name}"] += 1
+    return clock, duration
+
+
+def _index_capture_vectors(row, clock, label, name, suffix, counters, issues):
+    """Index eligible keys without treating tuple validity as vector eligibility."""
+    protocol = PROTOCOLS.get(row[6])
+    if protocol is None:
+        issues[f"protocol_outside_tcp_udp_{name}"] += 1
+        return False
+    try:
+        endpoint = tuple_key(row[2], unsigned(row[3], 65_535), row[4], unsigned(row[5], 65_535), protocol)
+    except ValueError:
+        issues["invalid_tuple"] += 1
+    else:
+        counters["tuple"].add(endpoint + suffix, label)
+        if clock is not None:
+            counters["tuple_at_start"].add(endpoint + clock.to_bytes(8, "big") + suffix, label)
+
+    try:
+        vector = VECTOR.pack(protocol, *(unsigned(row[column]) for column in COUNTER_COLUMNS))
+    except ValueError:
+        issues[f"invalid_or_unset_counter_{name}"] += 1
+        return False
+    counters["vector"].add(vector + suffix, label)
+    return True
+
+
 def scan_capture(path, pinned_sha, capture, index, counters):
     digest = sha256()
     suffix = bytes((index,))
@@ -133,42 +174,12 @@ def scan_capture(path, pinned_sha, capture, index, counters):
             if label == 1:
                 categories[category] += 1
             protocols[name][row[6]] += 1
-            clock = duration = None
-            try:
-                clock = nanoseconds(row[0])
-            except ValueError:
-                issues["invalid_timestamp"] += 1
+            clock, duration = _read_capture_timing(row, name, issues)
             if clock is not None:
                 first = clock if first is None else min(first, clock)
                 last = clock if last is None else max(last, clock)
-            if row[8] in MISSING:
-                issues[f"duration_unset_{name}"] += 1
-            else:
-                try:
-                    duration = nanoseconds(row[8])
-                except ValueError:
-                    issues[f"duration_invalid_{name}"] += 1
-
-            protocol = PROTOCOLS.get(row[6])
-            if protocol is None:
-                issues[f"protocol_outside_tcp_udp_{name}"] += 1
-                continue
-            try:
-                endpoint = tuple_key(row[2], unsigned(row[3], 65_535), row[4], unsigned(row[5], 65_535), protocol)
-            except ValueError:
-                issues["invalid_tuple"] += 1
-            else:
-                counters["tuple"].add(endpoint + suffix, label)
-                if clock is not None:
-                    counters["tuple_at_start"].add(endpoint + clock.to_bytes(8, "big") + suffix, label)
-
-            try:
-                vector = VECTOR.pack(protocol, *(unsigned(row[column]) for column in COUNTER_COLUMNS))
-            except ValueError:
-                issues[f"invalid_or_unset_counter_{name}"] += 1
-                continue
-            counters["vector"].add(vector + suffix, label)
-            if label is None:
+            has_vector = _index_capture_vectors(row, clock, label, name, suffix, counters, issues)
+            if not has_vector or label is None:
                 continue
             eligible[name] += 1
             if label == 1:
@@ -181,6 +192,8 @@ def scan_capture(path, pinned_sha, capture, index, counters):
             raise ValueError(f"{path.name} changed during the audit")
     if digest.hexdigest() != pinned_sha:
         raise ValueError(f"{path.name} differs from its pinned SHA-256")
+    assert observed.total() + issues["malformed_width"] + issues["malformed_labels"] == issues["records"]
+    assert all(timed[name] <= eligible[name] <= observed[name] for name in protocols), "support counts disagree"
     return {
         "capture_id": capture.capture_id, "role": capture.role, "sha256": pinned_sha,
         "first_start_unix_ns": first, "last_start_unix_ns": last,

@@ -1,0 +1,5 @@
+{"id":"matched","capture_id":"capture-a","uid":"CShared","score":0.9}
+{"id":"wrong-capture","capture_id":"capture-c","uid":"CShared","score":0.8}
+{"id":"wrong-uid","capture_id":"capture-a","uid":"CMissing","score":0.7}
+{"id":"ambiguous","capture_id":"capture-a","uid":"CAmbiguous","score":0.6}
+{"id":"connection-only","capture_id":"capture-a","uid":"CNoDNS","score":0.5}

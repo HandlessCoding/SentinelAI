@@ -101,3 +101,6 @@ official G10 evaluator also require the recorded G5 pipeline digest.
 Standalone inference still supports separately built packages from a
 trusted local directory.
 [Scikit-learn model persistence guidance](https://scikit-learn.org/1.7/model_persistence.html#security-maintainability-limitations)
+
+The command prints only its status and model version. Local metadata.json
+retains training provenance and package fingerprints for authorized review.

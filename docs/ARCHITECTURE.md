@@ -71,9 +71,30 @@ sequenceDiagram
     end
 ```
 
-`POST /csv/preview` validates an uncompressed UTF-8 CSV of up to 2 MiB and 1,000 data rows. It prepares all 42 required predictors in schema order and drops the optional `id`, `label`, and `attack_cat` columns. The preview parses inputs without scoring. `POST /predict` scores batches of up to 100 records and returns one prediction per record, with no database writes. The manual JSON workflow uses the same prediction routes. [CSV route](../backend/csv_uploads.py), [Prediction route](../backend/routes.py), [Dashboard workflow](DASHBOARD_SETUP.md)
+`POST /csv/preview` validates an uncompressed UTF-8 CSV of up to 2 MiB and 2,500 data rows. It prepares all 42 required predictors in schema order and drops the optional `id`, `label`, and `attack_cat` columns. The preview parses inputs without scoring. `POST /predict` scores batches of up to 100 records and returns one prediction per record, with no database writes. The manual JSON workflow uses the same prediction routes. [CSV route](../backend/csv_uploads.py), [Prediction route](../backend/routes.py), [Dashboard workflow](DASHBOARD_SETUP.md)
 
 Saving calls `POST /analyze` with the prepared records. The API obtains its own inference results and writes the batch and its alerts in one transaction. It stores one suspected-attack alert per positive prediction. For the frozen model, a score strictly greater than `0.5` produces an attack prediction. PostgreSQL enforces key uniqueness, including when two requests arrive concurrently. The CSV client shares a byte-aware batch plan between scoring and saving. Each save commits independently, so a retry can recover receipts and continue with the remaining batches. [CSV batch plan](../frontend/src/csvBatches.ts) · [Investigation routes](../backend/investigations.py) · [Retry behavior](DASHBOARD_SETUP.md#upload-and-analyze-csv)
+
+### Opt-in resumable CSV uploads
+
+The authenticated, single-instance upload slot stays reserved while an upload is
+paused, receiving data, or waiting for scoring. The original file is selected
+again to resume. The client checks its fingerprint, re-reads it locally, and
+sends only chunks after PostgreSQL's last committed ordinal. A chunk and its
+checkpoint commit together; an exact retry remains idempotent. A completed
+upload releases the slot after sealing and scoring, not simply at end of upload.
+
+CSV chunks are bounded to 100 records and 10 MiB. The 2 MiB preview and JSON
+limits are independent. Clients explicitly opt into 10 MiB CSV framing on job
+creation; older clients' jobs retain their 2 MiB framing even when a newer client
+resumes them, so saved chunks are never renumbered. Backpressure allows at most eight
+queued or failed chunks. New jobs retain only flagged predictions (with source
+row numbers), compact chunk receipts and aggregate counts, not scored raw
+records or unflagged predictions. Those receipts support existing result lookups
+and idempotent requests; they are not replayed when resuming. Explicit discard
+removes only pending temporary data, preserves scored findings and never touches
+the original CSV. There is no automatic expiry or historical result rewrite.
+The flag remains off by default.
 
 ## Stored records
 
@@ -109,3 +130,12 @@ isolated live pilot. [Worker and browsing](DATABASE_SETUP.md#run-continuous-zeek
 The API validates JSON media type, encoding, request size, record count, and predictor values. Server-side limits also apply to direct API clients. A database outage makes alert and investigation operations return a generic `503`. CSV preview, prediction, and API health remain available with the model loaded. `/health` reports API availability. If the model package is missing or fails validation, API startup fails. [API startup and errors](../backend/main.py), [JSON request limits](../backend/request_limits.py), [Reliability testing](RELIABILITY_TESTING.md)
 
 The supported deployment is a local demonstration for trusted users. The system accepts prepared benchmark-format predictors, produces reviewable suspicions, and organizes human investigation. Live traffic feature extraction, live-network detection effectiveness, and operational alert volume require separate validation. [Final evaluation limitations](FINAL_MODEL_EVALUATION.md#limits-and-interpretation)
+
+The incident queue reads case summaries directly via \`GET /incidents\`. Active
+(Open and Investigating) is the default; Resolved and All are also available.
+The bounded cursor is scoped to the filter and page size, ordered by case
+update time descending and UUID ascending. A concurrent update can move a
+case ahead of the cursor; refresh to see current queue positions. The summary
+omits descriptions, alert IDs, and notes. Existing case detail and write routes
+are unchanged; no migration is required. The browser uses the old alert-based
+discovery path only when an older API reports that the list method is unavailable.

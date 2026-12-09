@@ -32,13 +32,16 @@ credentials are handled by FastAPI.
 
 ## Dashboard workflows
 
-- **Overview** derives totals, investigation coverage, and a seven-day
-  alert chart from the persisted alerts returned by FastAPI. The UI walks
-  the alert pages, since the API provides neither aggregate statistics nor
-  a separate incident-list endpoint.
-- **Alerts** searches and filters the retrieved alerts. Open a row to
-  retrieve its details from the alert endpoint. A detection remains a
-  suspected attack, and the detail view shows the model probability.
+- **Overview** requests one database summary for totals, investigation
+  coverage, seven calendar days in the browser's time zone, and the five
+  newest alerts. It does not download alert pages to calculate the figures.
+- **Alerts** searches and filters the full queue on the server, loading up
+  to 50 matching rows at a time. Use **Load more** to continue. Open a row to
+  retrieve its details from the alert endpoint. When signed in, open **Why
+  this score?** to see factors that raised or lowered a new alert's model
+  score. Older alerts and unsupported explanations display **Explanation
+  unavailable**. An explanation describes the score, not proof or cause of
+  an attack. The detail view shows the model probability for the suspected attack.
 - **Network Traffic** displays offline imports and incoming Zeek flows.
   Recent activity, protocol counts, source health, and the first connection
   page refresh every five seconds in live view. **Next** and **Previous** use
@@ -54,13 +57,15 @@ credentials are handled by FastAPI.
   the sensor saw the traffic.
   [Offline import](DATABASE_SETUP.md#import-reviewed-zeek-flows-offline) ·
   [Continuous replay and worker setup](DATABASE_SETUP.md#run-continuous-zeek-ingestion)
-- **Incidents** discovers incident records through alert links. Select
-  **New incident** to enter a title and link unassigned
-  alerts. Select an existing incident to edit its title, description,
-  or status.
-- **Analyst Notes** displays the selected incident's notes and accepts an
-  analyst name and note. The analyst name is entered by the user in this
-  local workflow.
+- **Incidents** opens the incident queue with Open and Investigating cases.
+  Use **Incident filter** to see Resolved or All incidents, and **Load more
+  incidents** when another page is available. The queue shows case summaries
+  ordered by the last case update. Notes and linked alerts load only when you
+  open a case. Refresh to see cases that moved while you were paging.
+  Select **New incident** to enter a title and link unassigned alerts, or
+  open an existing case to edit its title, description, or status.
+- **Analyst Notes** uses the same queue. Open an incident to read its notes
+  or add a note. In the local workflow, enter your analyst name with the note.
 - **Analyze** offers **Manual JSON** and **CSV upload**. Manual JSON accepts
   pasted or imported JSON as either a `records` object or an array containing
   up to 2,500 prepared UNSW-NB15 records and 2 MiB. Requests are split into
@@ -132,12 +137,19 @@ hosted demo. In an isolated development instance, enable
 `python -m backend.upload_job_worker` against the same development database.
 
 The browser fingerprints the original file with bounded memory before sending
-it. The worker starts scoring as chunks arrive. Each request contains at most
-100 records and 2 MiB. To resume after an interruption, reopen the same browser
-and choose the original file. Previously accepted chunks are replayed by
-ordinal and content digest. Progress and individual chunk scores persist on
-the server. A failed chunk keeps its input so it can be retried separately.
-The prototype previews scores without creating alerts.
+it. The worker starts scoring as chunks arrive. New clients opt into 100 records
+and 10 MiB per CSV chunk; older jobs keep their saved 2 MiB framing. To resume,
+choose the same file. The browser checks the saved prefix's row count and sends
+only the remaining chunks. Pause keeps the one unfinished slot reserved until
+scoring completes or the analyst discards it.
+
+For an upgrade in a development instance, stop the old API and worker, apply
+migration `0007_upload_checkpoint`, then start the matching API and worker.
+Do not run mixed worker versions: the old worker uses a different lock order
+and does not update the new progress counters. On rollback, leave resumable
+uploads and the worker disabled until progress has been reconciled. Downgrading
+the schema does not restore discarded pending data or omitted unflagged results.
+For release readiness and recovery, see the [resumable CSV runbook](RESUMABLE_CSV_RELEASE_RUNBOOK.md).
 
 Use synthetic data for this development mode. Deploying it on shared hosting
 requires a storage and retention policy, an operational worker deadline, and

@@ -1,0 +1,9 @@
+rule:
+  meta:
+    authors: [SentinelAI]
+    name: fixture imports GetCurrentProcessId
+    scopes:
+      static: file
+      dynamic: unsupported
+  features:
+    - import: kernel32.GetCurrentProcessId

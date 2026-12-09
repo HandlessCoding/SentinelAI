@@ -67,6 +67,7 @@ class LocalAuthTests(unittest.TestCase):
             self.assertEqual(http.get("/health").json(), {"status": "ok"})
             self.assertEqual(http.get("/model/info").status_code, 401)
             self.assertEqual(http.get("/incidents").status_code, 401)
+            self.assertEqual(http.get("/overview").status_code, 401)
             self.assertEqual(http.get("/auth/session").json(), {"required": True, "authenticated": False})
             login = http.post("/auth/login", json={"password": PASSWORD}, headers={"Origin": ORIGIN})
             self.assertEqual(login.json(), {"required": True, "authenticated": True})

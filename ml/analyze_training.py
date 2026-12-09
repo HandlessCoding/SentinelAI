@@ -9,8 +9,8 @@ import sys
 from ml.inspect_dataset import read_header, read_rows
 
 
-def analyze_training(path):
-    """Group rows by their exact CSV feature values and count labels within groups."""
+def _collect_training_rows(path):
+    """Read feature-vector groups and independent CSV anomaly counts."""
     vectors = {}
     categories = Counter()
     ftp_values = Counter()
@@ -52,6 +52,17 @@ def analyze_training(path):
     if not vectors:
         raise ValueError("CSV contains no data rows")
 
+    return vectors, {
+        "categories": categories,
+        "ftp_values": ftp_values,
+        "unusual_ftp": unusual_ftp,
+        "service_dash_by_label": service_dash_by_label,
+        "service_dash_by_proto": service_dash_by_proto,
+    }
+
+
+def _summarize_vector_groups(vectors):
+    """Count row, exact-outcome and unambiguous-vector views."""
     original = Counter()
     exact_dedup = Counter()
     unambiguous_dedup = Counter()
@@ -76,12 +87,27 @@ def analyze_training(path):
         "unambiguous_dedup": unambiguous_dedup,
         "unique_vectors": len(vectors),
         "conflicting_vectors": conflicting_vectors,
-        "categories": categories,
         "conflict_categories": conflict_categories,
-        "ftp_values": ftp_values,
-        "unusual_ftp": unusual_ftp,
-        "service_dash_by_label": service_dash_by_label,
-        "service_dash_by_proto": service_dash_by_proto,
+    }
+
+
+def analyze_training(path):
+    """Group rows by their exact CSV feature values and count labels within groups."""
+    vectors, observations = _collect_training_rows(path)
+    grouping = _summarize_vector_groups(vectors)
+    assert grouping["original"].total() == observations["categories"].total(), "row totals disagree"
+    assert (
+        grouping["unambiguous_dedup"].total() + grouping["conflicting_vectors"] == len(vectors)
+    ), "vector totals disagree"
+    return {
+        "original": grouping["original"],
+        "exact_dedup": grouping["exact_dedup"],
+        "unambiguous_dedup": grouping["unambiguous_dedup"],
+        "unique_vectors": grouping["unique_vectors"],
+        "conflicting_vectors": grouping["conflicting_vectors"],
+        "categories": observations["categories"],
+        "conflict_categories": grouping["conflict_categories"],
+        **{name: value for name, value in observations.items() if name != "categories"},
     }
 
 

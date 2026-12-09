@@ -14,7 +14,18 @@
   [Research archive](research/README.md) · [Collection results](research/lab/LEVEL_2_G27_BENIGN_COLLECTION.md)
 - G30 added offline Zeek import. G36 added continuous ingestion, checkpoint
   recovery, and source health in Network Traffic. Recorded replay verified
-  this path. The isolated live pilot is planned. [G36 replay verification](LAB_GUIDE.md#g36-continuous-replay-verification)
+  this path. The later isolated benign pilot is documented below.
+  [G36 replay verification](LAB_GUIDE.md#g36-continuous-replay-verification)
+
+- Overview reads alert totals, distinct linked incidents, the seven-day
+  trend, and recent alerts through one summary request. The alert queue uses
+  stable cursors and loads further pages on demand. Neither changes detection.
+  [Local queue benchmark](OVERVIEW_BENCHMARK.md)
+  [Dashboard workflows](DASHBOARD_SETUP.md#dashboard-workflows)
+- New supported alerts persist score explanations. A signed-in dashboard check
+  confirmed an explanation is available on a new alert; older alerts show
+  **Explanation unavailable** and are not backfilled. Scores and thresholds
+  are unchanged. [Design decision](adr/0003-persist-alert-explanation-summaries.md)
 
 ## Current milestone and next step
 
@@ -41,9 +52,26 @@ The passive live pilot passed on December 2, 2026. The two isolated guests
 completed the approved benign workload. The sensor reconciled live capture
 with packet evidence, recovered all nine combined flows, and counted the
 duplicate replay. The offline sensor-to-dashboard handoff also passed with
-those nine flows. G37 is at the human review checkpoint for the local changes.
+those nine flows. G37 is complete: the lab pilot and dashboard handoff were
+merged in [PR #18](https://github.com/HandlessCoding/SentinelAI/pull/18).
+This verifies the benign lab workflow, not live detection performance.
 [Pilot attempt evidence](G37_OFFLINE_PROVISIONING.md#replacement-pair-pilot-verification)
 [Regression workflow](RELIABILITY_TESTING.md) · [Sensor pilot gates](adr/0002-g37-sensor-local-postgresql.md)
+
+**Backlog-aware Python pacing is merged and verified offline.**
+[PR #27](https://github.com/HandlessCoding/SentinelAI/pull/27) shortens the pause
+only after committed progress on a ready connected-sensor source with unread
+bytes. Idle pacing, recorded replay, checkpoint semantics, and the database
+schema are unchanged. On December 5, 2026, one matched synthetic comparison on
+Ubuntu 24.04.5 with disposable PostgreSQL 16.15 reduced the 25,000-line burst
+drain time from 81.067 s to 60.966 s (33.0% higher committed throughput). Both
+arms matched all 25,297 expected committed flows across the steady and burst
+phases, with no duplicates. At 200 input lines/s, observed p95 commit latency
+was 1.030 s before and 1.092 s after. Of 38 local regression checks, 36 passed
+and two authorized-recording checks were skipped. This verifies the merged
+worker for one offline synthetic workload, not live detection, production
+capacity, or readiness to deploy. The production worker was not rolled out.
+[Worker pacing and verification](RELIABILITY_TESTING.md#continuous-worker-batch-pacing)
 
 ## Deferred research
 
@@ -104,10 +132,60 @@ within-dataset development and leave live flow validation pending.
 
 Further Level 2 work depends on enough independently reviewed benign and
 positive captures, frozen device/session cohorts, and the prespecified
-coverage requirements. Multiclass detection, explanations, additional datasets,
-Rust ingestion, and network-log integration remain planned. Check feature
-parity before transferring a model between exporters or integrating it into
-the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
+coverage requirements. Multiclass detection and additional dataset validation
+remain blocked on suitable evidence. Broader network-log integration remains
+planned. Check feature parity before transferring a model between exporters
+or integrating it into the dashboard. [Capture evaluation gates](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md#feasibility-gates-before-fitting)
+
+### Next development milestones
+
+1. Keep the [Rust Zeek parser](RUST_ZEEK_PARSER.md) offline-only. The standalone
+   synthetic parser benchmark does not measure end-to-end ingestion. A separate
+   synthetic Python pipeline diagnostic estimated only about 4.4% throughput
+   headroom from removing all measured row preparation, below the 20% target
+   for a lab adapter. No adapter was built. Revisit only if a representative
+   workload shows parsing is a bottleneck.
+2. Resume multiclass work only after verifying independently labeled flow data,
+   sufficient class support, and independent evaluation splits. Keep the binary
+   detector and its frozen evaluation separate.
+
+Each milestone still follows the approval stages in [AGENTS.md](../AGENTS.md).
+
+## Active stretch goal: Analyst-facing file triage
+
+This is a separate defensive investigation track, approved for planning.
+It does not change the network detector, its thresholds, or the frozen
+benchmark. No file-triage capability has shipped.
+
+1. **Prove the offline reporting workflow.** Start with a small set of harmless
+   binaries with known behavior. Use capa to identify candidate capabilities
+   and Ghidra to check the supporting static evidence. The analyst explicitly
+   starts each offline check on a selected local file. Evaluate REA using an
+   agent the analyst connects; SentinelAI does not provide a default agent.
+   If no agent is connected, show the local tool findings and mark REA
+   reporting unavailable. The reporting integration receives only the
+   approved, minimized evidence for the selected file. Treat evidence as
+   data, not instructions. Do not run files or grant the reporting integration
+   shell, monitoring, or network access.
+2. **Verify the report against known behavior.** For each claim, distinguish
+   what was observed, what is inferred, and what remains inconclusive. Include
+   reviewable evidence references and the limits of static analysis. A capability
+   match is not a malware verdict or proof that a behavior occurred. The first
+   milestone passes only when reports match the known fixture behavior, avoid
+   unsupported claims, and make uncertainty clear enough for an analyst to decide
+   whether to escalate.
+3. **Review the analyst controls before any live integration.** The future
+   live-monitoring entry point is a Run file checks button on a flagged alert
+   with a verified, authorized file association. If there is no file, show that
+   checks are unavailable. Never launch file tools merely because an alert
+   fires, scan all traffic, or collect files automatically. The explicit
+   offline action and analyst-connected REA agent follow the same consent model.
+   The first milestone is still a local report; live integration, case
+   attachment, additional scanners, sample execution, external uploads,
+   automated response, and hosted deployment are outside its scope.
+
+Follow the [major milestone approval stages](../AGENTS.md#major-milestone-workflow)
+and [security and data handling rules](../AGENTS.md#security-and-data-handling).
 
 ## Engineering follow-up
 
@@ -117,5 +195,4 @@ and the [major milestone workflow](../AGENTS.md#major-milestone-workflow)
 for future changes.
 
 Agree on a repository license.
-Stable alert pagination and cross-platform dependency locking can follow
-as separately verified changes. [Engineering review](G27_5_ENGINEERING_REVIEW.md)
+Cross-platform dependency locking remains a separate engineering follow-up. [Engineering review](G27_5_ENGINEERING_REVIEW.md)

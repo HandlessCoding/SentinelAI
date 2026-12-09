@@ -198,17 +198,93 @@ def read_rows(reader, quality, width):
         offset += len(rows)
 
 
+class _MemberClock:
+    """Collect chronology and timing for one audited CSV member."""
+
+    def __init__(self, day):
+        self.day = day
+        self.hourly = {}
+        self.first = self.last = self.previous = self.latest_end = None
+
+    def observe(self, raw_clock, duration, binary, issues):
+        try:
+            clock = timestamp_value(raw_clock)
+        except ValueError:
+            issues["invalid_timestamp"] += 1
+            return
+        if clock.date() != DATES[self.day]:
+            issues["timestamp_outside_member_day"] += 1
+        if self.previous is not None and clock < self.previous:
+            issues["timestamp_backsteps_in_file_order"] += 1
+        self.previous = clock
+        self.first = clock if self.first is None else min(self.first, clock)
+        self.last = clock if self.last is None else max(self.last, clock)
+        hour = clock.strftime("%Y-%m-%d %H:00")
+        if hour not in self.hourly:
+            self.hourly[hour] = Counter()
+        self.hourly[hour][binary] += 1
+        if duration is not None:
+            try:
+                end_clock = clock + timedelta(microseconds=duration)
+            except OverflowError:
+                issues["invalid_clock_plus_duration"] += 1
+            else:
+                self.latest_end = end_clock if self.latest_end is None else max(self.latest_end, end_clock)
+                if end_clock.date() != clock.date():
+                    issues["native_end_crosses_clock_day"] += 1
+
+    def report(self):
+        return {
+            "first_start": str(self.first) if self.first else None, "last_start": str(self.last) if self.last else None,
+            "latest_end_from_native_duration": str(self.latest_end) if self.latest_end else None,
+            "hourly_class_counts": {hour: dict(counts) for hour, counts in sorted(self.hourly.items())},
+        }
+
+
+def _index_native_flow(row, native_at, key_columns, binary, suffix, counters, eligible, issues):
+    """Index the native vector and both publisher and normalized flow keys."""
+    src, src_port, dst, dst_port, protocol_at, flow_id_at = key_columns
+    duration = None
+    try:
+        native = cic_native_counters(dict(zip(
+            CIC_COUNTER_COLUMNS, (row[index] for index in native_at), strict=True,
+        )))
+    except ValueError:
+        issues["invalid_native_counters"] += 1
+    else:
+        duration = native.duration_us
+        eligible[binary] += 1
+        counters["native"].add(NATIVE_KEY.pack(*native) + suffix, binary)
+        if native.duration_us == 0:
+            issues["zero_duration"] += 1
+        if native.forward_packets + native.reverse_packets == 0:
+            issues["zero_total_packets"] += 1
+
+    try:
+        key = tuple_key(row[src], row[src_port], row[dst], row[dst_port], int(row[protocol_at]))
+    except (ValueError, OverflowError):
+        issues["invalid_tuple"] += 1
+    else:
+        counters["tuple"].add(key + suffix, binary)
+    flow_id = row[flow_id_at]
+    if flow_id:
+        raw_id = flow_id.encode("utf-8")
+        counters["flow_id"].add(len(raw_id).to_bytes(4, "big") + raw_id + suffix, binary)
+    if flow_id == "-".join((row[src], row[dst], row[src_port], row[dst_port], row[protocol_at])):
+        issues["flow_id_equals_oriented_tuple"] += 1
+
+    return duration
+
+
 def scan_member(reader, columns, day, counters):
     quality = [ColumnQuality(name not in TEXT_COLUMNS) for name in columns]
     offset = {name: i for i, name in enumerate(columns)}
     label_at, attempted_at = offset["Label"], offset["Attempted Category"]
     time_at, id_at = offset["Timestamp"], offset["id"]
-    src, src_port, dst, dst_port = (offset[name] for name in ("Src IP", "Src Port", "Dst IP", "Dst Port"))
-    protocol_at = offset["Protocol"]
     native_at = tuple(offset[name] for name in CIC_COUNTER_COLUMNS)
+    key_columns = tuple(offset[name] for name in ("Src IP", "Src Port", "Dst IP", "Dst Port", "Protocol", "Flow ID"))
     labels, attempted_categories, policy_counts, eligible, issues = (Counter() for _ in range(5))
-    hourly = {}
-    first = last = previous = latest_end = None
+    clock = _MemberClock(day)
     day_suffix = bytes((day,))
     total = 0
 
@@ -225,68 +301,15 @@ def scan_member(reader, columns, day, counters):
             issues["id_equals_one_based_row_number"] += 1
         counters["raw"].add(raw_row_key(row[:id_at] + row[id_at + 1:]), binary)
 
-        duration = None
-        try:
-            native = cic_native_counters(dict(zip(
-                CIC_COUNTER_COLUMNS, (row[index] for index in native_at), strict=True,
-            )))
-        except ValueError:
-            issues["invalid_native_counters"] += 1
-        else:
-            duration = native.duration_us
-            eligible[binary] += 1
-            counters["native"].add(NATIVE_KEY.pack(*native) + day_suffix, binary)
-            if native.duration_us == 0:
-                issues["zero_duration"] += 1
-            if native.forward_packets + native.reverse_packets == 0:
-                issues["zero_total_packets"] += 1
+        duration = _index_native_flow(row, native_at, key_columns, binary, day_suffix, counters, eligible, issues)
+        clock.observe(row[time_at], duration, binary, issues)
 
-        try:
-            key = tuple_key(row[src], row[src_port], row[dst], row[dst_port], int(row[protocol_at]))
-        except (ValueError, OverflowError):
-            issues["invalid_tuple"] += 1
-        else:
-            counters["tuple"].add(key + day_suffix, binary)
-        flow_id = row[offset["Flow ID"]]
-        if flow_id:
-            raw_id = flow_id.encode("utf-8")
-            counters["flow_id"].add(len(raw_id).to_bytes(4, "big") + raw_id + day_suffix, binary)
-        if flow_id == "-".join((row[src], row[dst], row[src_port], row[dst_port], row[protocol_at])):
-            issues["flow_id_equals_oriented_tuple"] += 1
-
-        try:
-            clock = timestamp_value(row[time_at])
-        except ValueError:
-            issues["invalid_timestamp"] += 1
-            continue
-        if clock.date() != DATES[day]:
-            issues["timestamp_outside_member_day"] += 1
-        if previous is not None and clock < previous:
-            issues["timestamp_backsteps_in_file_order"] += 1
-        previous = clock
-        first = clock if first is None else min(first, clock)
-        last = clock if last is None else max(last, clock)
-        hour = clock.strftime("%Y-%m-%d %H:00")
-        if hour not in hourly:
-            hourly[hour] = Counter()
-        hourly[hour][binary] += 1
-        if duration is not None:
-            try:
-                end_clock = clock + timedelta(microseconds=duration)
-            except OverflowError:
-                issues["invalid_clock_plus_duration"] += 1
-            else:
-                latest_end = end_clock if latest_end is None else max(latest_end, end_clock)
-                if end_clock.date() != clock.date():
-                    issues["native_end_crosses_clock_day"] += 1
+    assert labels.total() == policy_counts.total() == total, "label accounting must cover each CSV row"
+    assert eligible.total() + issues["invalid_native_counters"] == total, "native eligibility must account for each row"
     return {
         "records": total, "raw_labels": dict(labels), "attempted_categories": dict(attempted_categories),
         "policy_counts": dict(policy_counts), "native_eligible": dict(eligible), "issues": dict(issues),
-        "native_clock": {
-            "first_start": str(first) if first else None, "last_start": str(last) if last else None,
-            "latest_end_from_native_duration": str(latest_end) if latest_end else None,
-            "hourly_class_counts": {hour: dict(counts) for hour, counts in sorted(hourly.items())},
-        },
+        "native_clock": clock.report(),
         "column_quality": {name: profile.report() for name, profile in zip(columns, quality)},
     }
 
