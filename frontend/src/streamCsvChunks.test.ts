@@ -4,7 +4,7 @@ import { fingerprintCsv, streamCsvChunks } from './streamCsvChunks'
 
 async function read(input: string) {
   const chunks: string[] = []
-  for await (const chunk of streamCsvChunks(new Blob([input]), new AbortController().signal)) chunks.push(chunk)
+  for await (const chunk of streamCsvChunks(new Blob([input]), new AbortController().signal)) chunks.push(chunk.csv)
   return chunks
 }
 

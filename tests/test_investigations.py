@@ -5,8 +5,8 @@ from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
-from uuid import uuid4
+from unittest.mock import Mock, patch
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -16,14 +16,16 @@ from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from backend.database import database_url, get_session
+from backend.local_auth import LocalAuth
 from backend.main import create_app
-from backend.models import Alert, AnalystNote, Incident, PredictionBatch
-from ml.inference import read_prediction_csv
+from backend.models import Alert, AlertExplanation, AnalystNote, Incident, PredictionBatch
+from ml.inference import InferenceModel, read_prediction_csv
 from support import requires_local_model
+from test_local_auth import ORIGIN, PASSWORD, password_verifier
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = "0005_upload_jobs"
+REVISION = "0007_upload_checkpoint"
 
 
 class PostgreSQLSchemaTestCase(unittest.TestCase):
@@ -67,7 +69,13 @@ class PostgreSQLSchemaTestCase(unittest.TestCase):
                 yield database
 
         app.dependency_overrides[get_session] = session
-        return TestClient(app, base_url="http://127.0.0.1")
+        return TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 49152))
+
+    def sign_in(self, client):
+        client.app.state.local_auth = LocalAuth(password_verifier(), ORIGIN)
+        client.headers["Origin"] = ORIGIN
+        self.assertEqual(client.get("/alerts/00000000-0000-0000-0000-000000000000").status_code, 401)
+        self.assertEqual(client.post("/auth/login", json={"password": PASSWORD}).status_code, 200)
 
     def count(self, model):
         with Session(self.engine) as session:
@@ -77,7 +85,8 @@ class PostgreSQLSchemaTestCase(unittest.TestCase):
 class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
     def test_migration_up_down_and_orm_schema_match(self):
         existing = {"prediction_batches", "alerts", "incidents", "analyst_notes", "alembic_version"}
-        expected = existing | {"zeek_captures", "zeek_flows", "zeek_streams", "upload_jobs", "upload_chunks"}
+        expected = existing | {"zeek_captures", "zeek_flows", "zeek_streams", "upload_jobs", "upload_chunks",
+                               "alert_explanations"}
         self.assertEqual(set(inspect(self.engine).get_table_names()), expected)
         with self.engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one(),
@@ -98,6 +107,7 @@ class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
     def test_saved_model_workflow_persists_across_app_lifespans(self):
         records = list(read_prediction_csv(ROOT / "examples" / "unsw_nb15_inference.csv"))
         with self.make_client() as client:
+            self.sign_in(client)
             result = client.post("/predict", json={"records": records})
             self.assertEqual(result.status_code, 200)
             scored = result.json()["predictions"]
@@ -114,6 +124,16 @@ class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
             self.assertEqual(first["classification"], "suspected_attack")
             self.assertEqual(first["investigation_status"], "unreviewed")
             self.assertEqual(first["attack_probability"], scored[1]["attack_probability"])
+            summary = first["explanation"]
+            self.assertEqual(summary["method"], "forest_path_v1")
+            self.assertLessEqual(len(summary["factors"]), 4)
+            self.assertAlmostEqual(
+                summary["baseline_probability"] + summary["other_contribution"]
+                + sum(factor["contribution"] for factor in summary["factors"]),
+                first["attack_probability"],
+            )
+            self.assertNotIn("explanation", client.get("/alerts/page").json()["alerts"][0])
+            self.assertNotIn("explanation", client.get("/overview").json()["recent_alerts"][0])
             self.assertEqual(first["model_version"], receipt["model_version"])
             self.assertEqual(first["prediction_timestamp"], receipt["prediction_timestamp"])
             self.assertEqual(first["batch_id"], receipt["batch_id"])
@@ -138,6 +158,9 @@ class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
             alert = other.get(f"/alerts/{alert_id}").json()
             self.assertEqual(alert["investigation_status"], "investigating")
             self.assertEqual(alert["incident_id"], incident_id)
+            self.assertIsNone(alert["explanation"])
+            self.sign_in(other)
+            self.assertEqual(other.get(f"/alerts/{alert_id}").json()["explanation"], summary)
             persisted = other.get(f"/incidents/{incident_id}").json()
             self.assertEqual(persisted["notes"][0]["text"], "Reviewing.")
         self.assertEqual(self.count(PredictionBatch), 1)
@@ -145,11 +168,36 @@ class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
         self.assertEqual(self.count(Incident), 1)
         self.assertEqual(self.count(AnalystNote), 1)
 
+    def test_optional_explanation_error_does_not_abort_save(self):
+        with self.make_client(Mock()) as client:
+            self.sign_in(client)
+            client.app.state.model = InferenceModel("supported-fixture", 0.5, None)
+            with (
+                patch.object(InferenceModel, "predict", return_value=[{"label": 1, "attack_probability": 0.9}]),
+                patch.object(InferenceModel, "explain", side_effect=ValueError("private fixture text")),
+                self.assertLogs("backend.alert_explanations", "WARNING") as logs,
+            ):
+                response = client.post("/analyze", json={"records": [{"dur": 1}]},
+                                       headers={"Idempotency-Key": "explanation-unavailable"})
+            self.assertEqual(response.status_code, 201)
+            self.assertNotIn("private fixture text", " ".join(logs.output))
+            alert_id = response.json()["alert_ids"][0]
+            self.assertIsNone(client.get(f"/alerts/{alert_id}").json()["explanation"])
+            with Session(self.engine) as db, db.begin():
+                db.add(AlertExplanation(alert_id=UUID(alert_id), summary={
+                    "method": "forest_path_v1", "baseline_probability": 0.1, "factors": [],
+                    "other_contribution": 0.0,
+                }))
+            self.assertIsNone(client.get(f"/alerts/{alert_id}").json()["explanation"])
+
     def test_exact_replay_conflict_and_no_duplicate_rows(self):
         prediction = Mock(return_value=[{"label": 1, "attack_probability": 0.9}])
         with self.make_client(prediction) as client:
             headers = {"Idempotency-Key": "same-batch"}
             create = client.post("/analyze", json={"records": [{"dur": 1, "proto": "tcp"}]}, headers=headers)
+            self.sign_in(client)
+            saved_id = create.json()["alert_ids"][0]
+            self.assertIsNone(client.get(f"/alerts/{saved_id}").json()["explanation"])
             replay = client.post("/analyze", json={"records": [
                 {"proto": "tcp", "id": 200, "dur": 1}
             ]}, headers=headers)

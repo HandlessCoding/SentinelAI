@@ -2,7 +2,13 @@ const MAX_BYTES = 2 * 1024 * 1024
 const MAX_ROWS = 100
 const encoder = new TextEncoder()
 
-async function* csvRows(file: Blob, signal: AbortSignal) {
+function appendRecord(row: string, fragment: string, maxBytes: number) {
+  const next = row + fragment
+  if (next.length > maxBytes) throw new Error('A CSV record is too large to upload.')
+  return next
+}
+
+async function* csvRows(file: Blob, signal: AbortSignal, maxBytes: number) {
   const reader = file.stream().pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
   let row = ''
   let quoted = false
@@ -16,14 +22,12 @@ async function* csvRows(file: Blob, signal: AbortSignal) {
         const character = value[index]
         if (character === '"') quoted = !quoted
         if (character !== '\n' || quoted) continue
-        row += value.slice(start, index + 1)
-        if (row.length > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
+        row = appendRecord(row, value.slice(start, index + 1), maxBytes)
         yield row
         row = ''
         start = index + 1
       }
-      row += value.slice(start)
-      if (row.length > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
+      row = appendRecord(row, value.slice(start), maxBytes)
     }
     if (quoted) throw new Error('The CSV ends inside a quoted field.')
     if (row) yield row
@@ -33,12 +37,12 @@ async function* csvRows(file: Blob, signal: AbortSignal) {
   }
 }
 
-export async function* streamCsvChunks(file: Blob, signal: AbortSignal) {
+export async function* streamCsvChunks(file: Blob, signal: AbortSignal, maxBytes = MAX_BYTES) {
   let header = ''
   let headerSize = 0
   let rows: string[] = []
   let size = 0
-  for await (const row of csvRows(file, signal)) {
+  for await (const row of csvRows(file, signal, maxBytes)) {
     if (!header) {
       header = row
       headerSize = encoder.encode(row).byteLength
@@ -46,21 +50,21 @@ export async function* streamCsvChunks(file: Blob, signal: AbortSignal) {
       continue
     }
     const rowSize = encoder.encode(row).byteLength
-    if (headerSize + rowSize > MAX_BYTES) throw new Error('A CSV record is too large to upload.')
-    if (rows.length === MAX_ROWS || size + rowSize > MAX_BYTES) {
-      yield header + rows.join('')
+    if (headerSize + rowSize > maxBytes) throw new Error('A CSV record is too large to upload.')
+    if (rows.length === MAX_ROWS || size + rowSize > maxBytes) {
+      yield { csv: header + rows.join(''), recordCount: rows.length }
       rows = []
       size = headerSize
     }
     rows.push(row)
     size += rowSize
     if (rows.length === MAX_ROWS) {
-      yield header + rows.join('')
+      yield { csv: header + rows.join(''), recordCount: rows.length }
       rows = []
       size = headerSize
     }
   }
-  if (rows.length) yield header + rows.join('')
+  if (rows.length) yield { csv: header + rows.join(''), recordCount: rows.length }
 }
 
 export async function fingerprintCsv(file: Blob, signal: AbortSignal) {

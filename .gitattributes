@@ -1,0 +1,3 @@
+# Keep the Prettier-checked sources consistent across Git checkouts.
+/frontend/src/csvBatches.ts text eol=lf
+/frontend/e2e/g37.mjs text eol=lf

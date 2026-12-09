@@ -18,7 +18,11 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Model packaging](MODEL_PACKAGING.md) | Build or load the trusted Level 1 artifact |
 | [Testing and access boundaries](RELIABILITY_TESTING.md) | Reproduce the local workflow and understand its security assumptions |
 | [G37 offline development closeout](G37_OFFLINE_PROVISIONING.md) | Review the demonstrated guest results, retained recovery media, and setup retrospective |
+| [Offline Rust Zeek parser](RUST_ZEEK_PARSER.md) | Compare synthetic parser outcomes without changing the worker |
+| [Offline file triage prototype](../tools/file_triage/README.md) | Run static checks on the supplied fixture in an isolated lab |
 | [Coding standards](CODING_STANDARDS.md) | Run the pinned development checks and plan stack changes |
+| [Python dependency locking](../requirements-locks/README.md) | Install or refresh the hash-checked platform locks |
+| [Offline DNS context prototype](ZEEK_DNS_CONTEXT.md) | Match synthetic DNS questions to demonstration alerts |
 
 ## Research and project material
 
@@ -30,6 +34,8 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | [Datasets and citations](DATASETS_AND_CITATIONS.md) | Release identities, research roles, publisher references, and usage rights |
 | [Status and roadmap](ROADMAP.md) | Implemented capabilities and next research work |
 | [Engineering review](G27_5_ENGINEERING_REVIEW.md) | Priorities, safe refactors, verification, and remaining debt |
+| [December 6 quality audit](QUALITY_AUDIT_2026-12-06.md) | Reviewed merge history, verified fixes, and remaining quality gates |
+| [Power of Ten audit](POWER_OF_TEN_AUDIT.md) | Review applied principles, verified bounds, and open deviations |
 | [Level 1 technical report](TECHNICAL_REPORT.md) | Academic methodology and system implementation |
 | [Project explanation](../PROJECT_EXPLANATION.md) | Beginner-friendly walkthrough |
 | [Presentation and demo](PRESENTATION_AND_DEMO.md) | Suggested graduation presentation and local demonstration |

@@ -1,0 +1,11 @@
+[package]
+name = "sentinelai-zeek-parser"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+unicode-general-category = "=0.6.0"

@@ -90,17 +90,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args(argv)
     try:
-        metadata = train_and_package(TRAINING_CSV, DEFAULT_ARTIFACT_DIR)
-    except (OSError, ValueError, csv.Error) as error:
-        print(f"Model packaging failed: {error}", file=sys.stderr)
+        train_and_package(TRAINING_CSV, DEFAULT_ARTIFACT_DIR)
+    except FileExistsError:
+        print("Model packaging failed: model package already exists.", file=sys.stderr)
         return 1
-    print(json.dumps({
-        "model_version": metadata["model_version"],
-        "artifact_directory": str(DEFAULT_ARTIFACT_DIR),
-        "training": metadata["training"],
-        "pipeline_bytes": metadata["pipeline_bytes"],
-        "pipeline_sha256": metadata["pipeline_sha256"],
-    }, indent=2))
+    except csv.Error:
+        print("Model packaging failed: training CSV could not be parsed.", file=sys.stderr)
+        return 1
+    except ValueError:
+        print("Model packaging failed: training data did not meet the model requirements.", file=sys.stderr)
+        return 1
+    except OSError:
+        print("Model packaging failed: could not read training data or write the package.", file=sys.stderr)
+        return 1
+    print(json.dumps({"status": "packaged", "model_version": MODEL_VERSION}, indent=2))
     return 0
 
 

@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 from alembic import command
 from sqlalchemy import event, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend import zeek_stream
@@ -58,6 +59,76 @@ class ZeekStreamTests(PostgreSQLSchemaTestCase):
                 return result
             sleep(0.025)
         self.fail("background ingestion did not reach the expected state")
+
+    def worker_waits(self, waits, check=None, source=None):
+        stop = Mock()
+        stop.is_set.side_effect = [False] * len(waits) + [True]
+        observed = []
+
+        def wait(seconds):
+            observed.append(seconds)
+            if check is not None:
+                check()
+
+        stop.wait.side_effect = wait
+        run_worker(self.engine, self.sensor if source is None else source, stop)
+        self.assertEqual(observed, waits)
+
+    def test_inconsistent_batch_rolls_back_before_advancing_the_checkpoint(self):
+        self.path.write_bytes(record(1))
+        for batch, message in (
+            (([], -1, False), "invalid end offset"),
+            (([(0, None)] * (MAX_BATCH_ROWS + 1), 0, False), "too many records"),
+        ):
+            with self.subTest(message=message), patch("backend.zeek_stream.read_batch", return_value=batch):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    self.ingest()
+                self.assertEqual(self.count(ZeekStream), 0)
+                self.assertEqual(self.count(ZeekFlow), 0)
+        self.assertEqual(self.ingest(), len(record(1)))
+        self.assertEqual(self.count(ZeekFlow), 1)
+
+    def test_worker_drains_backlog_with_a_periodic_full_pause(self):
+        rows = [record(index) for index in range(11 * MAX_BATCH_ROWS)]
+        self.path.write_bytes(b"".join(rows))
+        counts = []
+        self.worker_waits([0.005] * 8 + [0.05] + [0.005, 0.05, 1],
+                          lambda: counts.append(self.count(ZeekFlow)))
+        self.assertEqual(counts, [batch * MAX_BATCH_ROWS for batch in (*range(1, 12), 11)])
+
+    def test_worker_stops_fast_pacing_when_only_a_partial_line_remains(self):
+        first, second = record(1), record(2)
+        self.path.write_bytes(first + second[:-1])
+        self.worker_waits([0.005, 1])
+        self.assertEqual(self.count(ZeekFlow), 1)
+        with self.path.open("ab") as writer:
+            writer.write(b"\n")
+        self.worker_waits([0.05, 1])
+        self.assertEqual(self.count(ZeekFlow), 2)
+
+    def test_worker_does_not_fast_pace_a_failed_commit(self):
+        self.path.write_bytes(b"".join(record(index) for index in range(MAX_BATCH_ROWS + 1)))
+
+        def fail_before_commit(_session):
+            raise SQLAlchemyError("synthetic commit failure")
+
+        event.listen(Session, "before_commit", fail_before_commit, once=True)
+        try:
+            self.worker_waits([1], lambda: self.assertEqual(self.count(ZeekFlow), 0))
+            self.assertEqual(self.count(ZeekStream), 0)
+        finally:
+            event.remove(Session, "before_commit", fail_before_commit)
+        self.worker_waits([0.005, 0.05])
+        self.assertEqual(self.count(ZeekFlow), MAX_BATCH_ROWS + 1)
+
+    def test_worker_does_not_fast_pace_an_unacknowledged_rotation(self):
+        self.path.write_bytes(record(1))
+        self.ingest()
+        with self.path.open("ab") as writer:
+            writer.write(b"".join(record(index) for index in range(2, MAX_BATCH_ROWS + 3)))
+        self.path.rename(self.root / "conn.log.1")
+        self.worker_waits([0.05])
+        self.assertEqual(self.count(ZeekFlow), MAX_BATCH_ROWS + 1)
 
     def test_restart_partial_lines_malformed_rows_and_duplicate_replay(self):
         with self.traffic_client() as client:
@@ -339,7 +410,8 @@ class ZeekStreamTests(PostgreSQLSchemaTestCase):
         first, *remaining = (registry / spec["conn_log"]).read_bytes().splitlines(keepends=True)
         self.path.write_bytes(first.rstrip(b"\r\n") + b"\r\n" + b"".join(remaining)
                               + first + b" " + first + record(88))
-        self.ingest(source)
+        with patch.object(zeek_stream, "MAX_BATCH_ROWS", 1):
+            self.worker_waits([0.05] * (len(remaining) + 4) + [1], source=source)
         with Session(self.engine) as db:
             import_capture(db, registry, spec["capture_id"])
         with self.traffic_client() as client:

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SentinelAI local incident handoff</title>
+<script type="module" src="/api/incident-handoff.js"></script></head>
+<body>
+<main>
+<h1>Attach an offline fixture report</h1>
+<p>Use only an already-generated report for an approved harmless fixture. No file is uploaded or scanned here.</p>
+<p>Reports are analyst submissions. They do not prove execution, intent, file safety, or a link to captured traffic.</p>
+<form id="load"><label>Incident ID <input id="incident" required maxlength="36"></label>
+<button>Load incident</button></form>
+<p id="status" role="status" aria-live="polite"></p>
+<form id="handoff" hidden>
+<h2 id="target"></h2>
+<label>Flagged alert <select id="alert" required></select></label>
+<p><label>Paste the JSON from the existing static fixture report<br>
+<textarea id="report" required rows="9" maxlength="16384"></textarea></label></p>
+<p><label><input id="confirmed" type="checkbox" required>
+I reviewed this report and confirm it belongs with the selected incident and flagged alert.</label></p>
+<button id="attach">Attach to incident</button>
+</form>
+<h2>Attached reports</h2><ul id="saved"></ul>
+</main>
+</body></html>

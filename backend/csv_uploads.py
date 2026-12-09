@@ -41,7 +41,7 @@ def _json_body_size(records):
     return len(body.encode("utf-8"))
 
 
-def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVPreview:
+def _decode_csv(payload: bytearray) -> str:
     try:
         text = payload.decode("utf-8-sig")
     except UnicodeError:
@@ -50,16 +50,22 @@ def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVP
         raise HTTPException(status_code=422, detail="The CSV is empty.")
     if "\x00" in text:
         raise HTTPException(status_code=422, detail="The CSV contains invalid null characters.")
+    return text
 
+
+def prepare_csv(
+    payload: bytearray, *, require_deliverable: bool = True, max_records: int = MAX_CSV_RECORDS,
+) -> CSVPreview:
+    text = _decode_csv(payload)
     columns = list(FEATURE_TYPES)
     records = []
     try:
         with StringIO(text, newline="") as stream:
             for row in read_prediction_rows(stream, include_unexpected_names=False):
-                if len(records) == MAX_CSV_RECORDS:
+                if len(records) == max_records:
                     raise HTTPException(
                         status_code=413,
-                        detail=f"CSV files must contain at most {MAX_CSV_RECORDS:,} records.",
+                        detail=f"CSV files must contain at most {max_records:,} records.",
                     )
                 records.append({name: row[name] for name in columns})
         if not records:
@@ -81,22 +87,30 @@ def prepare_csv(payload: bytearray, *, require_deliverable: bool = True) -> CSVP
     )
 
 
-async def _prepare_upload(request: Request, *, require_deliverable: bool = True) -> CSVPreview:
+async def _prepare_upload(
+    request: Request, *, require_deliverable: bool = True, max_records: int | None = None,
+    max_bytes: int | None = None,
+) -> CSVPreview:
+    byte_limit = MAX_CSV_BYTES if max_bytes is None else max_bytes
+    size_error = SIZE_ERROR if byte_limit == MAX_CSV_BYTES else "CSV chunks must be at most 10 MiB."
+    record_limit = MAX_CSV_RECORDS if max_records is None else max_records
     validate_body_headers(
-        request, media_type="text/csv", max_bytes=MAX_CSV_BYTES,
+        request, media_type="text/csv", max_bytes=byte_limit,
         media_error="Send an uncompressed CSV with Content-Type text/csv.",
-        length_error="Invalid upload length.", size_error=SIZE_ERROR,
+        length_error="Invalid upload length.", size_error=size_error,
     )
 
     payload = bytearray()
     try:
         async for chunk in request.stream():
-            if len(payload) + len(chunk) > MAX_CSV_BYTES:
-                raise HTTPException(status_code=413, detail=SIZE_ERROR)
+            if len(payload) + len(chunk) > byte_limit:
+                raise HTTPException(status_code=413, detail=size_error)
             payload.extend(chunk)
     except ClientDisconnect:
         raise HTTPException(status_code=400, detail="The CSV upload was interrupted.") from None
-    return await run_in_threadpool(prepare_csv, payload, require_deliverable=require_deliverable)
+    return await run_in_threadpool(
+        prepare_csv, payload, require_deliverable=require_deliverable, max_records=record_limit,
+    )
 
 
 CSV_INPUT = {"requestBody": {"required": True, "content": {"text/csv": {"schema": {

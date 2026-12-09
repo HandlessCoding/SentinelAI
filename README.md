@@ -154,7 +154,7 @@ Use Ctrl+C in each terminal to stop that service.
    investigation.
 
 CSV uploads require a header and use UTF-8 encoding, with limits of
-1,000 data records and 2 MiB. All 42 predictors are required. Optional `id`, `label`, and `attack_cat`
+2,500 data records and 2 MiB. All 42 predictors are required. Optional `id`, `label`, and `attack_cat`
 columns are ignored for inference. The API scores batches of up to 100
 records. The bundled example contains synthetic rows. [Dashboard usage](docs/DASHBOARD_SETUP.md)
 

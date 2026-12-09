@@ -1,7 +1,8 @@
 import { Activity, Archive, BellRing, ChevronRight, CircleAlert, Filter, Search, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
-import { api, incidentIds, type Alert, type AlertStatus } from './api'
-import { dateTime, percentage, shortId, State, Status, statuses, useDetailFocus, useResource } from './shared'
+import { AlertDetailsContent } from './AlertDetailsContent'
+import { api, type Alert, type AlertStatus, type OverviewSummary } from './api'
+import { dateTime, percentage, shortId, State, Status, statuses, useCursorPages, useDetailFocus, useResource } from './shared'
 
 export function AlertTable({ alerts }: { alerts: Alert[] }) {
   if (!alerts.length) return <State title="No alerts to show" />
@@ -21,33 +22,20 @@ export function AlertTable({ alerts }: { alerts: Alert[] }) {
   </table></div>
 }
 
-function weekCounts(alerts: Alert[]) {
-  const now = new Date()
-  return Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index - 6)
-    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
-    return {
-      label: day.toLocaleDateString(undefined, { weekday: 'short' }),
-      full: day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-      count: alerts.filter(alert => {
-        const timestamp = new Date(alert.prediction_timestamp)
-        return day <= timestamp && timestamp < next
-      }).length,
-    }
+export function Overview({ summary }: { summary: OverviewSummary }) {
+  const { total_alerts: total, unreviewed_alerts: unreviewed, active_incidents: active,
+    resolved_incidents: resolved, recent_alerts: recent, trend } = summary
+  const linked = total - unreviewed
+  const reviewedShare = total ? linked / total : 0
+  const days = trend.map(({ start, count }) => {
+    const date = new Date(start)
+    return { start, count, label: date.toLocaleDateString(undefined, { weekday: 'short' }),
+      full: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }
   })
-}
-
-export function Overview({ alerts }: { alerts: Alert[] }) {
-  const unreviewed = alerts.filter(alert => alert.investigation_status === 'unreviewed').length
-  const active = incidentIds(alerts.filter(alert => alert.investigation_status !== 'resolved')).length
-  const resolved = incidentIds(alerts.filter(alert => alert.investigation_status === 'resolved')).length
-  const linked = alerts.length - unreviewed
-  const reviewedShare = alerts.length ? linked / alerts.length : 0
-  const days = weekCounts(alerts)
   const step = Math.max(1, Math.ceil(Math.max(...days.map(day => day.count)) / 4))
   const ceiling = step * 4
   const metrics = [
-    { label: 'Total alerts', value: alerts.length, icon: BellRing, tone: 'cyan', caption: 'Persisted detections' },
+    { label: 'Total alerts', value: total, icon: BellRing, tone: 'cyan', caption: 'Persisted detections' },
     { label: 'Unreviewed alerts', value: unreviewed, icon: CircleAlert, tone: 'amber', caption: 'Awaiting an investigation' },
     { label: 'Active incidents', value: active, icon: Activity, tone: 'blue', caption: 'Open or investigating' },
     { label: 'Resolved incidents', value: resolved, icon: Archive, tone: 'green', caption: 'Closed investigations' },
@@ -64,10 +52,10 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
         <div className="chart" role="img" aria-label={'Alerts by day. ' + days.map(day => day.full + ': ' + day.count).join(', ')}>
           <div className="chart-axis">{[4, 3, 2, 1, 0].map(level => <span key={level}>{level * step}</span>)}</div>
           <div className="chart-plot">
-            <div className="chart-bars">{days.map(day => <div key={day.full} className="bar-slot" title={day.full + ': ' + day.count + ' alerts'}>
+            <div className="chart-bars">{days.map(day => <div key={day.start} className="bar-slot" title={day.full + ': ' + day.count + ' alerts'}>
               <span className="bar" style={{ height: ((day.count / ceiling) * 100) + '%' }} />
             </div>)}</div>
-            <div className="chart-labels">{days.map(day => <span key={day.full}>{day.label}</span>)}</div>
+            <div className="chart-labels">{days.map(day => <span key={day.start}>{day.label}</span>)}</div>
           </div>
         </div>
       </section>
@@ -75,8 +63,8 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
         <div className="panel-heading"><div><h2>Alert breakdown</h2><p>Investigation coverage</p></div></div>
         <div className="ring-layout">
           <div className="ring" aria-label={linked + ' linked alerts and ' + unreviewed + ' unreviewed alerts'} role="img"
-            style={alerts.length ? { background: `conic-gradient(#4bdcca 0 ${reviewedShare * 100}%, #dca45b 0 100%)` } : undefined}>
-            <div><strong>{alerts.length.toLocaleString()}</strong><span>Alerts</span></div>
+            style={total ? { background: `conic-gradient(#4bdcca 0 ${reviewedShare * 100}%, #dca45b 0 100%)` } : undefined}>
+            <div><strong>{total.toLocaleString()}</strong><span>Alerts</span></div>
           </div>
           <div className="legend">
             <div><span><i />Linked to incident</span><strong>{linked}</strong></div>
@@ -87,31 +75,63 @@ export function Overview({ alerts }: { alerts: Alert[] }) {
     </div>
     <section className="panel">
       <div className="panel-heading"><div><h2>Recent alerts</h2><p>Latest suspected attacks from the local workspace</p></div><a className="button secondary" href="#alerts">View alerts</a></div>
-      <AlertTable alerts={alerts.slice(0, 5)} />
+      <AlertTable alerts={recent} />
     </section>
   </>
 }
 
-export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; selected?: string; revision: number }) {
+function AlertPages({ filters }: { filters: string }) {
+  const [retry, setRetry] = useState(0)
+  const load = useCallback((signal: AbortSignal) => api.alertPage(filters, null, signal), [filters])
+  const first = useResource(load, undefined, retry)
+  const initial = first.value ?? { alerts: [], next_cursor: null }
+  const { rows, cursor, pending, error, loadMore } = useCursorPages(
+    initial.alerts,
+    initial.next_cursor,
+    async (cursor, signal) => {
+      const page = await api.alertPage(filters, cursor, signal)
+      return { rows: page.alerts, cursor: page.next_cursor }
+    },
+    'Alert pages stopped advancing. Refresh to try again.',
+  )
+
+  if (first.loading) return <State kind="loading" title="Loading alerts" />
+  if (first.error) return <State kind="error" title="Could not load alerts" detail={first.error}>
+    <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry</button>
+  </State>
+  if (!first.value) return null
+  return <>
+    <p role="status">{rows.length} {rows.length === 1 ? 'alert' : 'alerts'} loaded</p>
+    <AlertTable alerts={rows} />
+    {error && <State kind="error" title="Could not load more alerts" detail={error} />}
+    {cursor !== null && <button className="button secondary" disabled={pending} onClick={() => void loadMore(cursor)}>
+      {pending ? 'Loading alerts…' : 'Load more'}
+    </button>}
+  </>
+}
+
+function alertFilters(query: string, status: AlertStatus | '', minimum: string) {
+  const params = new URLSearchParams({ limit: '50' })
+  if (query.trim()) params.set('q', query.trim())
+  if (status) params.set('status', status)
+  if (minimum) params.set('min_probability', minimum)
+  return params.toString()
+}
+
+export function Alerts({ selected, revision }: { selected?: string; revision: number }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<AlertStatus | ''>('')
   const [minimum, setMinimum] = useState('')
   const closeButton = useRef<HTMLAnchorElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
-  const loadDetail = useCallback((signal: AbortSignal) => api.alert(selected!, signal), [selected, revision])
-  const detail = useResource(selected ? loadDetail : null)
+  const loadDetail = useCallback((signal: AbortSignal) => api.alert(selected!, signal), [selected])
+  const detail = useResource(selected ? loadDetail : null, undefined, revision, false)
   useDetailFocus(selected, closeButton, searchInput)
-  const search = query.trim().toLowerCase()
-  const filtered = alerts.filter(alert => {
-    const terms = [alert.id, alert.batch_id, alert.model_version, 'suspected attack', statuses[alert.investigation_status]]
-    return (!status || status === alert.investigation_status) &&
-      (!minimum || alert.attack_probability >= Number(minimum)) &&
-      terms.some(term => term.toLowerCase().includes(search))
-  })
+  const filters = alertFilters(query, status, minimum)
   return <section className="panel">
-    <div className="panel-heading"><div><h2>Alert queue</h2><p>{filtered.length} of {alerts.length} alerts</p></div></div>
+    <div className="panel-heading"><h2>Alert queue</h2></div>
     <div className="filters">
-      <label className="search"><Search size={18} /><input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search ID, batch, model…" aria-label="Search alerts" /></label>
+      <label className="search"><Search size={18} /><input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search ID, batch, model…" maxLength={160} aria-label="Search alerts" /></label>
       <label className="filter"><Filter size={16} /><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value as AlertStatus | '')}>
         <option value="">All statuses</option>
         {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -120,7 +140,7 @@ export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; select
         <option value="">Any probability</option><option value="0.7">70% and above</option><option value="0.85">85% and above</option><option value="0.95">95% and above</option>
       </select></label>
     </div>
-    <AlertTable alerts={filtered} />
+    <AlertPages key={revision + ':' + filters} filters={filters} />
     {selected && <aside className="detail-pane" aria-label="Alert details" onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -130,20 +150,11 @@ export function Alerts({ alerts, selected, revision }: { alerts: Alert[]; select
       <div className="panel-heading"><div><h2>Alert details</h2><p>#{shortId(selected)}</p></div><a ref={closeButton} className="icon-button" href="#alerts" aria-label="Close alert details"><X size={20} /></a></div>
       {detail.loading && <State kind="loading" title="Loading alert" />}
       {detail.error && <State kind="error" title="Could not load alert" detail={detail.error} />}
-      {detail.value && <div className="detail-content">
-        <div className="detail-summary"><span className="signal-icon"><ShieldAlert size={22} /></span><div><h3>Suspected attack</h3><Status status={detail.value.investigation_status} /></div></div>
-        <dl className="facts">
-          <div><dt>Attack probability</dt><dd>{percentage(detail.value.attack_probability)}</dd></div>
-          <div><dt>Detected</dt><dd>{dateTime(detail.value.prediction_timestamp)}</dd></div>
-          <div><dt>Model</dt><dd>{detail.value.model_version}</dd></div>
-          <div><dt>Record index</dt><dd>{detail.value.record_index}</dd></div>
-          <div><dt>Batch ID</dt><dd className="mono">{detail.value.batch_id}</dd></div>
-          <div><dt>Alert ID</dt><dd className="mono">{detail.value.id}</dd></div>
-        </dl>
+      {detail.value && <AlertDetailsContent alert={detail.value}>
         <a className="button primary" href={detail.value.incident_id ? '#incidents/' + detail.value.incident_id : '#incidents/new/' + detail.value.id}>
           {detail.value.incident_id ? 'View incident' : 'Create incident'}
         </a>
-      </div>}
+      </AlertDetailsContent>}
     </aside>}
   </section>
 }

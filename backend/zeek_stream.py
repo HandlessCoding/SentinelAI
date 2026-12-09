@@ -30,6 +30,15 @@ MAX_LINE_BYTES = 64 * 1024
 MAX_BATCH_BYTES = 256 * 1024
 MAX_BATCH_ROWS = 128
 ANCHOR_BYTES = 256
+IDLE_DELAY_SECONDS = 1.0
+ACTIVE_DELAY_SECONDS = 0.05
+BACKLOG_DELAY_SECONDS = 0.005
+MAX_FAST_BACKLOG_BATCHES = 8
+
+
+class _BatchOutcome(NamedTuple):
+    consumed: int
+    active_backlog: bool
 
 
 @dataclass(frozen=True)
@@ -218,16 +227,7 @@ def stopped(checkpoint, status, error):
     return 0
 
 
-def consume(db, source, checkpoint, generation, *, retired, next_file, now):
-    stream, identity, size = generation
-    offset = checkpoint.byte_offset
-    if size < offset or checkpoint_anchor(stream, offset) != checkpoint.anchor:
-        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
-    records, end, discarding = read_batch(stream, offset, size, checkpoint.discarding, retired=retired)
-    anchor = checkpoint_anchor(stream, end)
-    available = os.fstat(stream.fileno()).st_size
-    if available < end or checkpoint_anchor(stream, offset) != checkpoint.anchor:
-        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+def _prepare_batch_rows(source, checkpoint, identity, records, now):
     if checkpoint.last_error != "rejected_record":
         checkpoint.last_error = None
     rows = []
@@ -240,14 +240,37 @@ def consume(db, source, checkpoint, generation, *, retired, next_file, now):
         except (ValueError, ArithmeticError, RecursionError):
             checkpoint.rejected_rows += 1
             checkpoint.last_error = "rejected_record"
-    inserted = 0
-    if rows:
-        inserted = len(db.scalars(insert(ZeekFlow).values(rows).on_conflict_do_nothing(
-            constraint="uq_zeek_flows_stream_key").returning(ZeekFlow.id)).all())
-        checkpoint.capture.flow_count += inserted
-        checkpoint.duplicate_rows += len(rows) - inserted
-        if inserted:
-            checkpoint.last_ingested_at = now
+    return rows
+
+
+def _insert_batch_rows(db, checkpoint, rows, now):
+    if not rows:
+        return
+    inserted = len(db.scalars(insert(ZeekFlow).values(rows).on_conflict_do_nothing(
+        constraint="uq_zeek_flows_stream_key").returning(ZeekFlow.id)).all())
+    checkpoint.capture.flow_count += inserted
+    checkpoint.duplicate_rows += len(rows) - inserted
+    if inserted:
+        checkpoint.last_ingested_at = now
+
+
+def consume(db, source, checkpoint, generation, *, retired, next_file, now):
+    stream, identity, size = generation
+    offset = checkpoint.byte_offset
+    if size < offset or checkpoint_anchor(stream, offset) != checkpoint.anchor:
+        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+    records, end, discarding = read_batch(stream, offset, size, checkpoint.discarding, retired=retired)
+    # These are internal contracts; a violation must roll back, not advance the stream.
+    if not offset <= end <= min(size, offset + MAX_BATCH_BYTES):
+        raise RuntimeError("Zeek batch returned an invalid end offset")
+    if len(records) > MAX_BATCH_ROWS:
+        raise RuntimeError("Zeek batch returned too many records")
+    anchor = checkpoint_anchor(stream, end)
+    available = os.fstat(stream.fileno()).st_size
+    if available < end or checkpoint_anchor(stream, offset) != checkpoint.anchor:
+        return stopped(checkpoint, "blocked", "checkpoint_content_changed")
+    rows = _prepare_batch_rows(source, checkpoint, identity, records, now)
+    _insert_batch_rows(db, checkpoint, rows, now)
     checkpoint.file_identity, checkpoint.byte_offset, checkpoint.anchor = identity, end, anchor
     checkpoint.discarding = discarding
     # Recheck the names close to commit. If probing fails, still commit the
@@ -273,7 +296,12 @@ def consume(db, source, checkpoint, generation, *, retired, next_file, now):
 
 
 def ingest_batch(db, source):
-    """Commit a bounded file slice, its flow inserts and health as one transaction."""
+    """Commit a bounded file slice and return the number of bytes consumed."""
+    return _ingest_batch(db, source).consumed
+
+
+def _ingest_batch(db, source):
+    """Return pacing information only after the flow rows and checkpoint commit."""
     with db.begin(), ExitStack() as files:
         db.execute(text("SET LOCAL statement_timeout = '5s'"))
         register_source(db, source)
@@ -282,9 +310,24 @@ def ingest_batch(db, source):
         now = datetime.now(UTC)
         checkpoint.heartbeat_at = now
         try:
-            return consume_available(db, source, checkpoint, files, now)
+            consumed = consume_available(db, source, checkpoint, files, now)
         except OSError:
-            return stopped(checkpoint, "waiting", "source_read_failed")
+            consumed = stopped(checkpoint, "waiting", "source_read_failed")
+        active_backlog = (
+            source.kind == "connected_sensor"
+            and checkpoint.status == "ready"
+            and (checkpoint.backlog_bytes or 0) > 0
+        )
+        return _BatchOutcome(consumed, active_backlog)
+
+
+def _consume_known_current(db, source, checkpoint, current, archive, now):
+    if archive is not None:
+        if archive.identity == checkpoint.file_identity:
+            return consume(db, source, checkpoint, archive, retired=True, next_file=None, now=now)
+        if archive.identity != checkpoint.last_drained_file:
+            return stopped(checkpoint, "blocked", "retained_archive_unacknowledged")
+    return consume(db, source, checkpoint, current, retired=False, next_file=None, now=now)
 
 
 def consume_available(db, source, checkpoint, files, now):
@@ -292,12 +335,7 @@ def consume_available(db, source, checkpoint, files, now):
     known = checkpoint.file_identity
     archive = open_log(source.path.with_name(source.path.name + ".1"), files)
     if known is not None and current is not None and current.identity == known:
-        if archive is not None:
-            if archive.identity == known:
-                return consume(db, source, checkpoint, archive, retired=True, next_file=None, now=now)
-            if archive.identity != checkpoint.last_drained_file:
-                return stopped(checkpoint, "blocked", "retained_archive_unacknowledged")
-        return consume(db, source, checkpoint, current, retired=False, next_file=None, now=now)
+        return _consume_known_current(db, source, checkpoint, current, archive, now)
 
     if known is not None:
         if archive is None:
@@ -318,14 +356,21 @@ def consume_available(db, source, checkpoint, files, now):
 
 def run_worker(engine, source, stop):
     """Process one configured source until shutdown, with a single batch in flight."""
+    fast_batches = 0
     while not stop.is_set():
         try:
             with Session(engine) as db:
-                consumed = ingest_batch(db, source)
+                outcome = _ingest_batch(db, source)
         except SQLAlchemyError:
             print("Zeek ingestion waiting for PostgreSQL. Check local database and migrations.", file=sys.stderr)
-            consumed = 0
-        stop.wait(0.05 if consumed else 1)
+            outcome = _BatchOutcome(0, False)
+        if outcome.consumed and outcome.active_backlog and fast_batches < MAX_FAST_BACKLOG_BATCHES:
+            fast_batches += 1
+            delay = BACKLOG_DELAY_SECONDS
+        else:
+            fast_batches = 0
+            delay = ACTIVE_DELAY_SECONDS if outcome.consumed else IDLE_DELAY_SECONDS
+        stop.wait(delay)
 
 
 def main(argv=None):

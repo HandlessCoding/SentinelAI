@@ -72,6 +72,13 @@ class Alert(Base):
     attack_probability: Mapped[float] = mapped_column(Double)
 
 
+class AlertExplanation(Base):
+    __tablename__ = "alert_explanations"
+
+    alert_id: Mapped[UUID] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True)
+    summary: Mapped[dict] = mapped_column(JSON)
+
+
 class AnalystNote(Base):
     __tablename__ = "analyst_notes"
     __table_args__ = (Index("ix_analyst_notes_incident_id", "incident_id"),)
@@ -190,6 +197,10 @@ class UploadJob(Base):
     __table_args__ = (
         CheckConstraint("chunk_count >= 0", name="ck_upload_jobs_chunk_count"),
         CheckConstraint("record_count >= chunk_count", name="ck_upload_jobs_record_count"),
+        Index(
+            "ix_upload_jobs_unfinished", "created_at", "id",
+            postgresql_where=text("finished_at IS NULL AND discarded_at IS NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -198,6 +209,11 @@ class UploadJob(Base):
     record_count: Mapped[int] = mapped_column(BigInteger, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scored_records: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    flagged_only: Mapped[bool] = mapped_column(server_default="false")
+    csv_v2: Mapped[bool] = mapped_column(server_default="false")
 
 
 class UploadChunk(Base):

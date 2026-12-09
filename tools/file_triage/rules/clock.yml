@@ -1,0 +1,9 @@
+rule:
+  meta:
+    authors: [SentinelAI]
+    name: fixture imports GetTickCount
+    scopes:
+      static: file
+      dynamic: unsupported
+  features:
+    - import: kernel32.GetTickCount
