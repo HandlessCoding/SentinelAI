@@ -130,6 +130,12 @@ subsets of the official UNSW-NB15 training CSV. The results describe
 within-dataset development and leave live flow validation pending.
 [G32 development protocol](research/level-2/LEVEL_2_EXPERIMENTAL_BASELINE.md#g32-unsw-nb15-development-restart)
 
+Later offline validation found that the stronger candidates did not retain the
+under-1% false-positive target across independent recording conditions. The
+next step is a second compatible benign-only recording and a frozen-model
+replay, not a threshold or production change.
+[Recording-separated results and gate](research/level-2/RECORDING_VALIDATION_2026-12-09.md)
+
 Further Level 2 work depends on enough independently reviewed benign and
 positive captures, frozen device/session cohorts, and the prespecified
 coverage requirements. Multiclass detection and additional dataset validation
@@ -155,7 +161,10 @@ Each milestone still follows the approval stages in [AGENTS.md](../AGENTS.md).
 
 This is a separate defensive investigation track, approved for planning.
 It does not change the network detector, its thresholds, or the frozen
-benchmark. No file-triage capability has shipped.
+benchmark. The [optional local reporter](https://github.com/HandlessCoding/SentinelAI/pull/50)
+and [explicit flagged-fixture checks](https://github.com/HandlessCoding/SentinelAI/pull/53)
+are merged for the bounded offline workflow. They do not establish a live
+file scanner, arbitrary-file analysis, or automatic action.
 
 1. **Prove the offline reporting workflow.** Start with a small set of harmless
    binaries with known behavior. Use capa to identify candidate capabilities

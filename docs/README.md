@@ -29,6 +29,7 @@ Use the [glossary](../GLOSSARY.md) for domain terms and [ADRs](adr/) for decisio
 | Guide | Use it for |
 | --- | --- |
 | [Level 1 official evaluation](FINAL_MODEL_EVALUATION.md) | Frozen model fingerprints, held-out metrics, and benchmark limits |
+| [Recording-separated model validation](research/level-2/RECORDING_VALIDATION_2026-12-09.md) | Recent results, evidence limits, and the next validation gate |
 | [Controlled capture lab](LAB_GUIDE.md) | Authorized research procedures and historical G26–G36 evidence |
 | [Research archive](research/README.md) | Dataset provenance, development experiments, negative findings, and capture evidence |
 | [Datasets and citations](DATASETS_AND_CITATIONS.md) | Release identities, research roles, publisher references, and usage rights |
