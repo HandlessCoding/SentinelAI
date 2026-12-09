@@ -304,3 +304,12 @@ textarea { resize: vertical; }
 .alert-explanation h3 { margin: 0 0 .5rem; }
 .alert-explanation p { color: var(--muted); margin: 0 0 .75rem; }
 .alert-explanation .facts { margin-bottom: 0; }
+
+.button.back-to-top {
+  position: fixed;
+  z-index: 1;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  min-height: 44px;
+  box-shadow: 0 4px 18px #0008;
+}

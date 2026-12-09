@@ -1,8 +1,7 @@
 name: G37 T4 disposable offline verification
 
 on:
-  push:
-    branches: [verification/g37-t4-offline]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,6 +12,7 @@ defaults:
 
 jobs:
   offline:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

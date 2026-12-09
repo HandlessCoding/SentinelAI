@@ -1,5 +1,5 @@
 import {
-  Activity, FileSearch, LayoutDashboard, Menu, NotebookPen, RefreshCw,
+  Activity, ArrowUp, FileSearch, LayoutDashboard, Menu, NotebookPen, RefreshCw,
   Network, ScanLine, Server, Shield, ShieldAlert, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
@@ -49,10 +49,12 @@ function wrapSidebarTab(event: KeyboardEvent<HTMLElement>, sidebar: HTMLElement 
 function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   const [route, setRoute] = useState(readRoute)
   const { page, selected } = route
+  const detailOpen = Boolean(selected) && (page === 'alerts' || page === 'traffic')
   const [revision, setRevision] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [connection, setConnection] = useState<'checking' | 'online' | 'offline'>('checking')
   const main = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const openNavigation = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const restoreMenuFocus = useRef(false)
@@ -74,9 +76,9 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
   }, [closeMenu])
 
   useEffect(() => {
-    if (page !== previousPage.current && !((page === 'alerts' || page === 'traffic') && selected)) main.current?.focus()
+    if (page !== previousPage.current && !detailOpen) main.current?.focus()
     previousPage.current = page
-  }, [page, selected])
+  }, [page, detailOpen])
 
   useEffect(() => {
     if (!menuOpen) {
@@ -140,9 +142,10 @@ function Dashboard({ sessionAction }: { sessionAction: ReactNode }) {
       <DashboardHeader page={page} menuOpen={menuOpen} openNavigation={openNavigation}
         openMenu={() => setMenuOpen(true)} connection={connection} />
       <main id="main-content" ref={main} tabIndex={-1}>
-        <DashboardHeading page={page} refresh={refresh} sessionAction={sessionAction} />
+        <DashboardHeading page={page} refresh={refresh} sessionAction={sessionAction} heading={heading} />
         <DashboardContent route={route} revision={revision} refresh={refresh} model={model.value} overview={overview} />
       </main>
+      <BackToTop hidden={menuOpen || detailOpen} heading={heading} />
     </div>
   </div>
 }
@@ -183,10 +186,12 @@ function DashboardHeader({ page, menuOpen, openNavigation, openMenu, connection 
       </header>
 }
 
-function DashboardHeading({ page, refresh, sessionAction }: { page: Page; refresh: () => void; sessionAction: ReactNode }) {
+function DashboardHeading({ page, refresh, sessionAction, heading }: {
+  page: Page; refresh: () => void; sessionAction: ReactNode; heading: RefObject<HTMLHeadingElement | null>
+}) {
   const current = pages[page]
   return <div className="page-heading">
-          <div><h1>{current.title}</h1><p>{current.detail}</p></div>
+          <div><h1 ref={heading} tabIndex={-1}>{current.title}</h1><p>{current.detail}</p></div>
           <div className="page-actions">
             {sessionAction}
             <button className="button secondary" onClick={refresh}><RefreshCw size={17} />Refresh</button>
@@ -218,4 +223,28 @@ function OverviewContent({ overview, refresh }: { overview: ReturnType<typeof us
     </State></div>}
     {overview.value && <Overview summary={overview.value} />}
   </>
+}
+
+function BackToTop({ hidden, heading }: { hidden: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    function update() {
+      setVisible(window.scrollY >= window.innerHeight)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+
+  if (!visible || hidden) return null
+  return <button type="button" className="button back-to-top" onClick={() => {
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    heading.current?.focus({ preventScroll: true })
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' })
+  }}><ArrowUp size={17} aria-hidden="true" />Back to top</button>
 }
