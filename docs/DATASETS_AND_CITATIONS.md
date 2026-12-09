@@ -39,13 +39,13 @@ UNSW requires these five academic references for its data. It also asks authors 
 | --- | --- |
 | [NF-ToN-IoT-v2](https://doi.org/10.48610/38a2d07) | UNSW TON_IoT. Cite this deposit and the UQ v2 paper. G14–G17 used this standalone release for quality audit, feature engineering, and exploratory development. [Acquisition and use](research/level-2/LEVEL_2_DATA_AUDIT.md) |
 | NF-ToN-IoT v1 (`NF-ToN-IoT`) | UNSW TON_IoT. G13 proposed a smaller fallback before training. |
-| [NF-ToN-IoT-v3](https://doi.org/10.48610/44d7c5e) | UNSW TON_IoT. G15/G17 compared release metadata and temporal feature definitions. Same capture lineage. |
+| [NF-ToN-IoT-v3](https://doi.org/10.48610/44d7c5e) | UNSW TON_IoT. G15/G17 compared release metadata and temporal feature definitions. Same capture lineage; used in later offline development. |
 | NF-UNSW-NB15 v1 (`NF-UNSW-NB15`) | UNSW-NB15 lineage reference. Shares the Level 1 capture. |
 | `NF-UNSW-NB15-v2` | UNSW-NB15 lineage reference. Shares the Level 1 capture. |
-| `NF-UNSW-NB15-v3` | UNSW-NB15 temporal metadata candidate. Shares the Level 1 capture. |
+| `NF-UNSW-NB15-v3` | Used in later offline development. Shares the Level 1 capture. |
 | NF-BoT-IoT v1 (`NF-BoT-IoT`) | UNSW BoT-IoT. Smaller development fallback. |
 | `NF-BoT-IoT-v2` | UNSW BoT-IoT. Screened as a second development source. |
-| `NF-BoT-IoT-v3` | UNSW BoT-IoT. Temporal metadata reference. |
+| `NF-BoT-IoT-v3` | UNSW BoT-IoT. Used in the later offline recording study. |
 | [NF-CSE-CIC-IDS2018-v2](https://doi.org/10.48610/e9636b7) | CSE and UNB CIC. Cite this deposit and the UQ v2 paper. The planned benchmark is sealed and excluded from acquisition, training, and development screening. General usage metadata supplies no verified derivative redistribution grant. |
 | NF-CSE-CIC-IDS2018 v1 (`NF-CSE-CIC-IDS2018`) | Alternate version of the reserved parent. Excluded from development. |
 | `NF-CSE-CIC-IDS2018-v3` | Temporal version of the reserved parent. Excluded from development. |
@@ -66,7 +66,7 @@ UNSW requires these five academic references for its data. It also asks authors 
 | Exact release and attribution | Citation and terms | SentinelAI use |
 | --- | --- | --- |
 | Original CIC-IDS2017, UNB Canadian Institute for Cybersecurity. `MachineLearningCSV` and `GeneratedLabelledFlows` are alternate original exports. | Cite the dataset and [Sharafaldin, Lashkari, and Ghorbani, ICISSP 2018](https://doi.org/10.5220/0006639801080116). UNB's general FAQ permits redistribution of its releases with both citations. Check provenance before applying this to a specific copy. [UNB release](https://www.unb.ca/cic/datasets/ids-2017.html) · [UNB dataset FAQ](https://www.unb.ca/cic/datasets/#faq) | Original lineage and schema screening in G13/G17. The corrected archive below supplied the audit data. |
-| CNS 2022 `CICIDS2017_improved.zip`, corrected by Liu, Engelen, Lynar, Essam, and Joosen from the original UNB captures. | Cite the original CIC paper and the [CNS 2022 correction](https://doi.org/10.1109/CNS56114.2022.9947235). The corrected archive's separate redistribution terms remain unverified. [Correction authors' release](https://intrusion-detection.distrinet-research.be/CNS2022/CICIDS2017.html) | G18 acquisition and audit, G19 chronological development feasibility. The proposed comparison failed its support gates. [G18 identity](research/level-2/LEVEL_2_CIC_AUDIT.md) · [G19 outcome](research/level-2/LEVEL_2_CHRONOLOGICAL_BASELINE.md) |
+| CNS 2022 `CICIDS2017_improved.zip`, corrected by Liu, Engelen, Lynar, Essam, and Joosen from the original UNB captures. | Cite the original CIC paper and the [CNS 2022 correction](https://doi.org/10.1109/CNS56114.2022.9947235). The corrected archive's separate redistribution terms remain unverified. [Correction authors' release](https://intrusion-detection.distrinet-research.be/CNS2022/CICIDS2017.html) | G18 acquisition and audit, G19 chronological development feasibility. The proposed G19 comparison failed its support gates. A later whole-recording development trial used the same release; it is not a fresh lineage. [Later trial](research/level-2/RECORDING_VALIDATION_2026-12-09.md) · [G18 identity](research/level-2/LEVEL_2_CIC_AUDIT.md) · [G19 outcome](research/level-2/LEVEL_2_CHRONOLOGICAL_BASELINE.md) |
 | LYCOS-IDS2017, Le Mans University authors Rosay, Carlier, Cheval, and Leroux, re-extracted from UNB captures. Packaged revision remains unverified. | Cite the original lineage and the references in the authors' citation block, the [WI-IAT 2021 correction](https://doi.org/10.1145/3486622.3493973), [ICISSP 2022 analysis](https://doi.org/10.5220/0010774000003120), and [2023 IoT IDS study](https://doi.org/10.1007/s42979-023-01849-3). CSVs are offered to researchers. Packaged-data redistribution is unverified. [Authors' citation and terms](https://lycos-ids.univ-lemans.fr/) | G17 metadata screening as a separate alternative. |
 | Original CSE-CIC-IDS2018 AWS distribution, Communications Security Establishment and UNB Canadian Institute for Cybersecurity. | UNB allows redistribution with the dataset citation and AWS registry link. For use of that distribution, include the actual access date in the AWS citation. The registry links the [companion methods paper](https://doi.org/10.5220/0006639801080116). This grant is for the original distribution. [UNB terms](https://www.unb.ca/cic/datasets/ids-2018.html#5-license) · [AWS citation](https://registry.opendata.aws/cse-cic-ids2018/#how-to-cite) | Parent of the sealed UQ benchmark. The original and corrected 2018 variants stay outside development. No source archive revision was acquired. |
 | CNS 2022 corrected CSE-CIC-IDS2018, Liu et al. | Credit the original 2018 release and the [CNS 2022 correction](https://doi.org/10.1109/CNS56114.2022.9947235). Derivative redistribution terms and exact archive revision remain unverified for SentinelAI. | Lineage of the reserved campaign only. Excluded from development. |
@@ -105,3 +105,12 @@ establish production performance.
 | UNSW-IoTraffic, Dryad release dated 2025-08-29, Wannigama, Sivanathan, and Habibi Gharakheili. | Cite the [Dryad deposit](https://doi.org/10.5061/dryad.w0vt4b94b) and its [IEEE descriptor](https://doi.org/10.1109/IEEEDATA.2025.3602010). Dryad publishes data under CC0 and asks for scholarly citation. Check any separately sourced copies and analysis code terms before reuse. [Dryad reuse terms](https://datadryad.org/help/guides/reuse) | Metadata-only candidate for independent negative-traffic review. The records lack reviewed ground truth for SentinelAI. [G20 candidate](research/level-2/LEVEL_2_CAPTURE_DATA_STRATEGY.md) |
 
 **SentinelAI controlled lab evidence.** G25 used synthetic evidence. G26/G27 used locally authorized benign recordings. G35 audited feature coverage and G36 used authorized recorded replay. Cite the project reports and capture provenance when permitted. Raw captures, derived rows, and authorization records stay local. Sharing requires explicit authorization for the particular evidence. [Lab research index](research/README.md#controlled-lab-records) · [G35 qualification and G36 verification](LAB_GUIDE.md#g35-qualification-result)
+
+## CyberFlowIoT-GICAP v1
+
+Martínez González et al., Universidad de Burgos, release v1, CC BY 4.0.
+The processed full-flow Parquet and a capture manifest supported the
+[recording-separated development trial](research/level-2/RECORDING_VALIDATION_2026-12-09.md).
+The trial did not fetch raw captures or establish independent field labels.
+[Dataset and license](https://doi.org/10.71486/dyxt-2r24) ·
+[Data descriptor](https://doi.org/10.1016/j.dib.2026.112717)
