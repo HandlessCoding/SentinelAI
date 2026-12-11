@@ -31,7 +31,11 @@ No dependency is added to the API or worker.
 
 For supported UTF-8, standards-compliant Zeek JSON, compare to the
 connected-sensor value preparation on SentinelAI c77280f and the exact
-Python 3.12.3 runtime (later Python patches may format mapped IPv6 differently).
+Python 3.12.3 contract. The offline comparison projects IPv4-mapped IPv6
+addresses to the hexadecimal representation used by the v1 goldens and
+Rust parser; later Python patches may otherwise render the same binary
+address with a dotted-quad suffix. This does not change the API, persisted
+values, or sensor input. The pinned toolchain still applies to the benchmark.
 The lower-level Python counter parser accepts unsigned values, but the stored
 flow caps them at signed BIGINT; match the stored-flow range. Emit nanoseconds
 and counters as decimal strings. Null, missing, and Zeek's dash do not become

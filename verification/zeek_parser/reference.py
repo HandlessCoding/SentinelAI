@@ -5,6 +5,7 @@ import sys
 from collections.abc import Iterable, Iterator
 from decimal import Decimal
 from hashlib import sha256
+from ipaddress import IPv6Address
 from itertools import zip_longest
 from typing import BinaryIO
 
@@ -44,14 +45,25 @@ def frames(stream: BinaryIO) -> Iterator[bytes | str]:
             yield raw
 
 
+def _project_host(value: str | None) -> str | None:
+    """Keep the frozen v1 representation of mapped IPv6 in offline comparisons."""
+    if value is None or ":" not in value:
+        return value
+    mapped = IPv6Address(value).ipv4_mapped
+    if mapped is None:
+        return value
+    tail = int(mapped)
+    return f"::ffff:{tail >> 16:x}:{tail & 0xFFFF:x}"
+
+
 def project(stored: dict, uid: str) -> dict:
-    return {
-        "uid": uid,
-        **{
-            name: str(stored[name]) if name in DECIMAL_FIELDS and stored[name] is not None else stored[name]
-            for name in FLOW_FIELDS
-        },
+    flow = {
+        name: str(stored[name]) if name in DECIMAL_FIELDS and stored[name] is not None else stored[name]
+        for name in FLOW_FIELDS
     }
+    flow["orig_host"] = _project_host(flow["orig_host"])
+    flow["resp_host"] = _project_host(flow["resp_host"])
+    return {"uid": uid, **flow}
 
 
 def normalize(raw: bytes) -> dict:

@@ -41,6 +41,23 @@ class ZeekParserReferenceTests(unittest.TestCase):
                     stored = prepare_row(SOURCE, index, "fixture", index, raw, NOW)
                     self.assertEqual(reference["flow"], project(stored, json.loads(raw)["uid"]))
 
+    def test_projection_freezes_mapped_ipv6_without_changing_other_hosts(self):
+        data, _ = next(golden_cases())
+        parsed_flow = next(results(BytesIO(data)))["flow"]
+        examples = (
+            ("::ffff:192.0.2.1", "::ffff:c000:201"),
+            ("::ffff:c000:201", "::ffff:c000:201"),
+            ("2001:db8::1", "2001:db8::1"),
+            ("192.0.2.1", "192.0.2.1"),
+            (None, None),
+        )
+        for address, expected in examples:
+            with self.subTest(address=address):
+                stored = {**parsed_flow, "orig_host": address, "resp_host": address}
+                projected = project(stored, "C1")
+                self.assertEqual((projected["orig_host"], projected["resp_host"]), (expected, expected))
+                self.assertEqual(stored["orig_host"], address)
+
     def test_comparator_detects_corrupted_golden(self):
         data, expected = next(golden_cases())
         wrong = [{**expected[0], "line": 99}, *expected[1:]]
