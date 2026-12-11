@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 from backend.local_auth import ORIGIN
 from backend.models import WebsiteNotice
 from backend.request_limits import JSONRequestRoute
-from backend.website_notices import MAX_RECIPIENTS, TestInbox, configure, configured_recipients, process_notices
+from backend.website_notices import (
+    MAX_RECIPIENTS,
+    TestInbox,
+    configure,
+    configured_recipients,
+    process_notices,
+)
 from backend.website_review import workspace_context
 from backend.workspace_permissions import can_manage_members
 from backend.workspace_routes import Database, member_or_not_found

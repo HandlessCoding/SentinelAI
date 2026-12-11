@@ -6,7 +6,11 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.models import (
-    CompanyWorkspace, WebsiteAlertDisposition, WebsiteAlertVote, WorkspaceMember, WorkspaceRoleChange,
+    CompanyWorkspace,
+    WebsiteAlertDisposition,
+    WebsiteAlertVote,
+    WorkspaceMember,
+    WorkspaceRoleChange,
 )
 from backend.workspace_permissions import Membership, Role, can_manage_members, updated_membership
 

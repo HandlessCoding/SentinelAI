@@ -67,7 +67,9 @@ def summarize(expected_networks: Sequence[str], results: Mapping[str, Counts]) -
         raise ValueError("Network roster contains duplicates or results contain unexpected networks")
     networks = tuple(summarize_network(name, results.get(name)) for name in expected)
     lowest = min((row.recall for row in networks if row.recall is not None), default=None)
-    highest = max((row.false_positive_rate for row in networks if row.false_positive_rate is not None), default=None)
+    highest = max(
+        (row.false_positive_rate for row in networks if row.false_positive_rate is not None), default=None
+    )
     return Scorecard(
         networks,
         tuple(row.network for row in networks if lowest is not None and row.recall == lowest),

@@ -45,6 +45,28 @@ def require_source_admin(request: Request, db: Session, workspace_id: UUID, acco
         raise HTTPException(status_code=403, detail="Workspace administrator permission required.")
 
 
+def ingest_website_batch(
+    workspace_id: UUID, batch: WebsiteLogBatch, request: Request, db: Session, test_inbox: TestInbox | None,
+) -> BatchReceipt:
+    try:
+        source = authenticate_source(db, workspace_id, request.headers.getlist("authorization"))
+    except PermissionError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+    try:
+        receipt = receive_batch(db, source, batch.events, notify=test_inbox is not None)
+        db.commit()
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if test_inbox is not None:
+        try:
+            process_notices(db, workspace_id, test_inbox)
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            logger.warning("Test inbox processing did not complete; notices remain queued.")
+    return receipt
+
+
 def website_source_router(
     resolve_verified_account: Callable[..., UUID], *, test_inbox: TestInbox | None = None,
 ) -> APIRouter:
@@ -99,22 +121,6 @@ def website_source_router(
 
     @router.post("/events")
     def ingest(workspace_id: UUID, batch: WebsiteLogBatch, request: Request, db: Database) -> BatchReceipt:
-        try:
-            source = authenticate_source(db, workspace_id, request.headers.getlist("authorization"))
-        except PermissionError as error:
-            raise HTTPException(status_code=401, detail=str(error)) from error
-        try:
-            receipt = receive_batch(db, source, batch.events, notify=test_inbox is not None)
-            db.commit()
-        except ValueError as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
-        if test_inbox is not None:
-            try:
-                process_notices(db, workspace_id, test_inbox)
-                db.commit()
-            except SQLAlchemyError:
-                db.rollback()
-                logger.warning("Test inbox processing did not complete; notices remain queued.")
-        return receipt
+        return ingest_website_batch(workspace_id, batch, request, db, test_inbox)
 
     return router

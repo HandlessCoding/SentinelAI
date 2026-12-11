@@ -35,6 +35,19 @@ def load_local_model():
     return load_model(repository_root / DEFAULT_ARTIFACT_DIR, expected_pipeline_sha256=FROZEN_PIPELINE_SHA256)
 
 
+async def handle_invalid_request(request: Request, error: RequestValidationError):
+    issues = error.errors()
+    if any(issue["type"] == "json_invalid" for issue in issues):
+        return JSONResponse(status_code=400, content={"detail": "Malformed JSON."})
+    if any(issue["loc"][:2] == ("header", "idempotency-key") for issue in issues):
+        detail = "Provide a valid Idempotency-Key header."
+    elif request.url.path in {"/predict", "/analyze"}:
+        detail = f"Provide a records array with 1 to {MAX_BATCH_SIZE} objects."
+    else:
+        detail = "Invalid request fields or parameters."
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 def create_app(model_loader=load_local_model, *, offline_context=None, workspace_identity=None, website_test_inbox=None):
     @asynccontextmanager
     async def lifespan(app):
@@ -55,18 +68,7 @@ def create_app(model_loader=load_local_model, *, offline_context=None, workspace
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"], www_redirect=False
     )
 
-    @app.exception_handler(RequestValidationError)
-    async def handle_invalid_request(request: Request, error: RequestValidationError):
-        issues = error.errors()
-        if any(issue["type"] == "json_invalid" for issue in issues):
-            return JSONResponse(status_code=400, content={"detail": "Malformed JSON."})
-        if any(issue["loc"][:2] == ("header", "idempotency-key") for issue in issues):
-            detail = "Provide a valid Idempotency-Key header."
-        elif request.url.path in {"/predict", "/analyze"}:
-            detail = f"Provide a records array with 1 to {MAX_BATCH_SIZE} objects."
-        else:
-            detail = "Invalid request fields or parameters."
-        return JSONResponse(status_code=422, content={"detail": detail})
+    app.add_exception_handler(RequestValidationError, handle_invalid_request)
 
     @app.exception_handler(SQLAlchemyError)
     @app.exception_handler(DatabaseConfigurationError)

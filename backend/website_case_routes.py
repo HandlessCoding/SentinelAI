@@ -12,7 +12,14 @@ from backend.local_auth import ORIGIN
 from backend.models import WebsiteAlertGroup, WebsiteCase
 from backend.request_limits import JSONRequestRoute
 from backend.website_cases import (
-    CaseReport, attach_redacted, case_report, close_case, confirm_report, load_case, open_case, require_case,
+    CaseReport,
+    attach_redacted,
+    case_report,
+    close_case,
+    confirm_report,
+    load_case,
+    open_case,
+    require_case,
     require_case_editor,
 )
 from backend.website_review import ReviewContext, high_alert, workspace_context

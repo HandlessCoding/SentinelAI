@@ -7,7 +7,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.models import (
-    CompanyWorkspace, WebsiteAlertDisposition, WebsiteAlertGroup, WebsiteAlertVote, WebsiteReviewAudit,
+    CompanyWorkspace,
+    WebsiteAlertDisposition,
+    WebsiteAlertGroup,
+    WebsiteAlertVote,
+    WebsiteReviewAudit,
     WorkspaceMember,
 )
 from backend.website_alerts import MIN_EVENTS
