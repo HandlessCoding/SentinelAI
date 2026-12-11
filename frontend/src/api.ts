@@ -197,6 +197,54 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return body as T
 }
 
+export type WorkspaceRole = 'admin' | 'analyst' | 'trainee'
+export interface WorkspaceMember {
+  user_id: string
+  role: WorkspaceRole
+  high_alert_reviewer: boolean
+}
+export interface CompanyWorkspace extends WorkspaceMember {
+  workspace_id: string
+  name: string
+}
+interface WorkspaceMemberPage {
+  members: WorkspaceMember[]
+  next_after: string | null
+}
+
+export const companyApi = {
+  workspace: (id: string, signal: AbortSignal) =>
+    request<CompanyWorkspace>(`/workspaces/${encodeURIComponent(id)}`, { signal }),
+  members: (id: string, after: string | null, signal: AbortSignal) =>
+    request<WorkspaceMemberPage>(`/workspaces/${encodeURIComponent(id)}/members${after ? `?after=${encodeURIComponent(after)}` : ''}`, { signal }),
+  assign: (id: string, member: WorkspaceMember) =>
+    request<WorkspaceMember>(`/workspaces/${encodeURIComponent(id)}/members/${encodeURIComponent(member.user_id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role: member.role, high_alert_reviewer: member.high_alert_reviewer }),
+    }),
+}
+
+export interface WebsiteFeedInfo {
+  state: 'healthy' | 'delayed' | 'disconnected'
+  last_heartbeat: string | null
+}
+
+function websiteFeedPath(workspace: string) {
+  return `/workspaces/${encodeURIComponent(workspace)}/website-source`
+}
+
+export const websiteFeedApi = {
+  info: (workspace: string, signal: AbortSignal) =>
+    request<WebsiteFeedInfo>(websiteFeedPath(workspace), { signal }),
+  connect: (workspace: string) =>
+    request<WebsiteFeedInfo & { token: string }>(websiteFeedPath(workspace), { method: 'POST' }),
+  disconnect: async (workspace: string) => {
+    const response = await fetch('/api' + websiteFeedPath(workspace), { method: 'DELETE' })
+    if (response.status === 204) return
+    throw new ApiError(response.status, 'Could not disconnect the website feed.')
+  },
+}
+
 async function requestSession(path: string, options: RequestInit): Promise<LocalSession> {
   const session = await request<LocalSession>(path, options)
   if (typeof session.required !== 'boolean' || typeof session.authenticated !== 'boolean') {
@@ -418,4 +466,146 @@ export function parseRecords(text: string): NetworkRecord[] {
     throw new Error(`Provide an array of 1 to ${MAX_UPLOAD_RECORDS.toLocaleString('en-US')} record objects.`)
   }
   return records
+}
+
+export type WebsiteAlert = {
+  id: string
+  bucket_start: string
+  outcome: 'invalid_credentials' | 'account_locked'
+  event_count: number
+  severity: 'high' | 'medium'
+  disposition: ReviewAction | null
+}
+
+type WebsiteEvidence = {
+  event_id: string
+  occurred_at: string
+  method: string
+  route: string
+  status: number
+}
+
+export type WebsiteAlertReview = {
+  alert: WebsiteAlert
+  reason: string
+  evidence_gap: string
+  suggested_action: string
+  events: WebsiteEvidence[]
+  next_after: string | null
+}
+
+export const websiteAlertsApi = {
+  list: (workspace: string, signal: AbortSignal) =>
+    request<{ alerts: WebsiteAlert[] }>(websiteFeedPath(workspace) + '/alerts', { signal }),
+  review: (workspace: string, id: string, after: string | null, signal: AbortSignal) =>
+    request<WebsiteAlertReview>(
+      websiteFeedPath(workspace) + '/alerts/' + encodeURIComponent(id) +
+      (after ? '?' + new URLSearchParams({ after }) : ''), { signal },
+    ),
+}
+
+export type ReviewAction = 'close' | 'dismiss' | 'downgrade'
+
+export type WebsiteDisposition = {
+  proposal_id: string | null
+  action: ReviewAction | null
+  reason: string | null
+  required: number
+  approvals: number
+  completed: boolean
+  can_approve: boolean
+  notes: { id: number; text: string }[]
+}
+
+function alertDispositionPath(workspace: string, id: string) {
+  return websiteFeedPath(workspace) + '/alerts/' + encodeURIComponent(id) + '/review'
+}
+
+export const websiteDispositionApi = {
+  policy: (workspace: string, signal: AbortSignal) =>
+    request<{ minimum: number }>(websiteFeedPath(workspace) + '/review-policy', { signal }),
+  setMinimum: (workspace: string, minimum: number) => request<{ minimum: number }>(
+    websiteFeedPath(workspace) + '/review-policy', { method: 'PATCH', body: JSON.stringify({ minimum }) },
+  ),
+  get: (workspace: string, id: string, signal: AbortSignal) =>
+    request<WebsiteDisposition>(alertDispositionPath(workspace, id), { signal }),
+  propose: (workspace: string, id: string, action: ReviewAction, reason: string) => request<WebsiteDisposition>(
+    alertDispositionPath(workspace, id) + '/proposal', { method: 'POST', body: JSON.stringify({ action, reason }) },
+  ),
+  approve: (workspace: string, id: string, proposalId: string) => request<WebsiteDisposition>(
+    alertDispositionPath(workspace, id) + '/approval',
+    { method: 'POST', body: JSON.stringify({ proposal_id: proposalId }) },
+  ),
+  async note(workspace: string, id: string, text: string) {
+    const response = await fetch('/api' + alertDispositionPath(workspace, id) + '/notes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+    })
+    if (response.status !== 204) throw new ApiError(response.status, 'Could not save the note.')
+  },
+}
+
+type TestMessage = { title: string; href: string }
+type NoticeDelivery = {
+  alert_id: string
+  recipient_id: string
+  state: 'pending' | 'delivered' | 'failed' | 'cancelled'
+}
+
+const noticesPath = (workspace: string) => websiteFeedPath(workspace) + '/notices'
+
+export const websiteNoticeApi = {
+  async inbox(workspace: string, signal: AbortSignal) {
+    try { return await request<TestMessage[]>(noticesPath(workspace) + '/inbox', { signal }) }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
+  },
+  recipients: (workspace: string, signal: AbortSignal) =>
+    request<{ accounts: string[] }>(noticesPath(workspace) + '/recipients', { signal }),
+  configure: (workspace: string, accounts: string[]) =>
+    request<{ accounts: string[] }>(noticesPath(workspace) + '/recipients', {
+      method: 'PUT', body: JSON.stringify({ accounts }),
+    }),
+  deliveries: (workspace: string, signal: AbortSignal) =>
+    request<NoticeDelivery[]>(noticesPath(workspace) + '/deliveries', { signal }),
+  retry: (workspace: string) => request<{ checked: boolean }>(noticesPath(workspace) + '/retry', { method: 'POST' }),
+}
+
+export type CaseTemplate = 'sign_in' | 'other'
+export type CaseVerdict = 'confirmed_attack' | 'false_positive' | 'inconclusive'
+export type CaseImpact = 'confirmed' | 'none_observed' | 'unknown'
+
+export type WebsiteCaseReport = {
+  id: string
+  template: CaseTemplate
+  status: 'draft' | 'reviewed' | 'closed'
+  facts: { site: string; window_start: string; window_end: string; reported_events: number }
+  alert_href: string
+  verdict: CaseVerdict | null
+  impact: CaseImpact | null
+  action: string | null
+  redacted_preview: string
+  evidence_attached: boolean
+}
+
+function casePath(workspace: string, alertId: string) {
+  return websiteFeedPath(workspace) + '/alerts/' + encodeURIComponent(alertId) + '/case'
+}
+
+export const websiteCasesApi = {
+  get: (workspace: string, alertId: string, signal: AbortSignal) =>
+    request<{ report: WebsiteCaseReport | null }>(casePath(workspace, alertId), { signal }),
+  open: (workspace: string, alertId: string, template: CaseTemplate) =>
+    request<WebsiteCaseReport>(casePath(workspace, alertId), { method: 'POST', body: JSON.stringify({ template }) }),
+  attach: (workspace: string, alertId: string) =>
+    request<WebsiteCaseReport>(casePath(workspace, alertId) + '/evidence', {
+      method: 'POST', body: JSON.stringify({ approved: true }),
+    }),
+  confirm: (workspace: string, alertId: string, verdict: CaseVerdict, impact: CaseImpact, action: string) =>
+    request<WebsiteCaseReport>(casePath(workspace, alertId) + '/confirm', {
+      method: 'POST', body: JSON.stringify({ confirmed: true, verdict, impact, action }),
+    }),
+  close: (workspace: string, alertId: string) =>
+    request<WebsiteCaseReport>(casePath(workspace, alertId) + '/close', { method: 'POST' }),
 }

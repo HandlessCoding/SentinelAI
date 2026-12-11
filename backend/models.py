@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Double,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
@@ -236,3 +237,208 @@ class UploadChunk(Base):
     decision_threshold: Mapped[float | None] = mapped_column(Double)
     failure_code: Mapped[str | None] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(12), server_default="queued")
+
+
+class CompanyWorkspace(Base):
+    """Company boundary for website monitoring data."""
+
+    __tablename__ = "company_workspaces"
+    __table_args__ = (CheckConstraint("reviewer_minimum BETWEEN 1 AND 10", name="ck_workspace_reviewer_minimum"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(100))
+    reviewer_minimum: Mapped[int] = mapped_column(server_default=text("1"))
+
+
+class WorkspaceMember(Base):
+    """Current permissions for a verified account within one company."""
+
+    __tablename__ = "workspace_members"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'analyst', 'trainee')", name="ck_workspace_members_role"),
+        CheckConstraint("role <> 'trainee' OR NOT high_alert_reviewer", name="ck_workspace_members_reviewer"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("company_workspaces.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    high_alert_reviewer: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class WorkspaceRoleChange(Base):
+    """Append-only record of a workspace role decision."""
+
+    __tablename__ = "workspace_role_changes"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("company_workspaces.id"))
+    actor_id: Mapped[UUID]
+    target_id: Mapped[UUID]
+    before_role: Mapped[str] = mapped_column(String(16))
+    after_role: Mapped[str] = mapped_column(String(16))
+    before_reviewer: Mapped[bool]
+    after_reviewer: Mapped[bool]
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebsiteSource(Base):
+    """One test website log source per company workspace."""
+
+    __tablename__ = "website_sources"
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("company_workspaces.id"), primary_key=True)
+    token_digest: Mapped[str] = mapped_column(String(64))
+    last_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WebsiteEvent(Base):
+    """Allowlisted website event fields; no raw HTTP content."""
+
+    __tablename__ = "website_events"
+    __table_args__ = (
+        CheckConstraint("status BETWEEN 100 AND 599", name="ck_website_events_status"),
+        Index("ix_website_events_workspace_time", "workspace_id", "occurred_at"),
+        Index("ix_website_events_alert", "workspace_id", "alert_group_id", "event_id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "alert_group_id"], ["website_alert_groups.workspace_id", "website_alert_groups.id"],
+            name="fk_website_event_alert_group",
+        ),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("website_sources.workspace_id"), primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    method: Mapped[str] = mapped_column(String(8))
+    route: Mapped[str] = mapped_column(String(16))
+    status: Mapped[int]
+    outcome: Mapped[str | None] = mapped_column(String(24))
+
+    alert_group_id: Mapped[UUID | None]
+
+
+class WebsiteAlertGroup(Base):
+    """Version-one rule bucket; exposed as an alert once enough evidence exists."""
+
+    __tablename__ = "website_alert_groups"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "bucket_start", "outcome", name="uq_website_alert_rule_bucket"),
+        CheckConstraint("event_count >= 1", name="ck_website_alert_group_count"),
+        CheckConstraint("reviewer_floor BETWEEN 1 AND 10", name="ck_website_alert_group_floor"),
+        Index("ix_website_alert_groups_list", "workspace_id", "bucket_start", "id"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("website_sources.workspace_id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str] = mapped_column(String(24))
+    event_count: Mapped[int] = mapped_column(BigInteger)
+    reviewer_floor: Mapped[int] = mapped_column(server_default=text("1"))
+
+
+class WebsiteAlertDisposition(Base):
+    """The current proposal and final disposition, if approved."""
+
+    __tablename__ = "website_alert_dispositions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "alert_id"], ["website_alert_groups.workspace_id", "website_alert_groups.id"],
+            name="fk_website_disposition_alert",
+        ),
+        CheckConstraint("action IN ('close', 'dismiss', 'downgrade')", name="ck_website_disposition_action"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(primary_key=True)
+    proposal_id: Mapped[UUID] = mapped_column(unique=True)
+    action: Mapped[str] = mapped_column(String(12))
+    reason: Mapped[str] = mapped_column(String(500))
+    completed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    completion_required: Mapped[int | None]
+
+
+class WebsiteAlertVote(Base):
+    """One vote per account and proposal; the audit preserves its history."""
+
+    __tablename__ = "website_alert_votes"
+    __table_args__ = (Index("ix_website_alert_votes_reviewer", "workspace_id", "reviewer_id"),)
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("company_workspaces.id"), primary_key=True)
+    proposal_id: Mapped[UUID] = mapped_column(primary_key=True)
+    reviewer_id: Mapped[UUID] = mapped_column(primary_key=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class WebsiteReviewAudit(Base):
+    """Append-only evidence of policy changes, review actions, and notes."""
+
+    __tablename__ = "website_review_audit"
+    __table_args__ = (Index("ix_website_review_audit_alert", "workspace_id", "alert_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("company_workspaces.id"))
+    alert_id: Mapped[UUID | None]
+    actor_id: Mapped[UUID]
+    kind: Mapped[str] = mapped_column(String(24))
+    detail: Mapped[dict] = mapped_column(JSON)
+
+
+class WebsiteNoticeRecipient(Base):
+    """An explicitly configured account for the controlled local inbox."""
+
+    __tablename__ = "website_notice_recipients"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"], ["workspace_members.workspace_id", "workspace_members.user_id"],
+            name="fk_website_notice_recipient_member",
+        ),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+
+
+class WebsiteNotice(Base):
+    """A durable logical message; delivered rows form the test inbox."""
+
+    __tablename__ = "website_notices"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "alert_id"], ["website_alert_groups.workspace_id", "website_alert_groups.id"],
+            name="fk_website_notice_alert",
+        ),
+        CheckConstraint("state IN ('pending', 'delivered', 'failed', 'cancelled')", name="ck_website_notice_state"),
+        Index("ix_website_notices_queue", "workspace_id", "state", "created_at"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(primary_key=True)
+    recipient_id: Mapped[UUID] = mapped_column(primary_key=True)
+    state: Mapped[str] = mapped_column(String(12), server_default=text("'pending'"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebsiteCase(Base):
+    """One analyst-opened case and reviewed report for a scoped website alert."""
+
+    __tablename__ = "website_cases"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "alert_id"], ["website_alert_groups.workspace_id", "website_alert_groups.id"],
+            name="fk_website_case_alert",
+        ),
+        CheckConstraint("template IN ('sign_in', 'other')", name="ck_website_case_template"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(unique=True, default=uuid4)
+    template: Mapped[str] = mapped_column(String(16))
+    facts: Mapped[dict] = mapped_column(JSON)
+    opened_by: Mapped[UUID]
+    reviewed_by: Mapped[UUID | None]
+    closed_by: Mapped[UUID | None]
+    evidence_approved_by: Mapped[UUID | None]
+    verdict: Mapped[str | None] = mapped_column(String(24))
+    impact: Mapped[str | None] = mapped_column(String(24))
+    action: Mapped[str | None] = mapped_column(String(500))

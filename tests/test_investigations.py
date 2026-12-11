@@ -25,7 +25,7 @@ from test_local_auth import ORIGIN, PASSWORD, password_verifier
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = "0007_upload_checkpoint"
+REVISION = "0013_website_cases"
 
 
 class PostgreSQLSchemaTestCase(unittest.TestCase):
@@ -86,7 +86,10 @@ class PostgreSQLInvestigationsTests(PostgreSQLSchemaTestCase):
     def test_migration_up_down_and_orm_schema_match(self):
         existing = {"prediction_batches", "alerts", "incidents", "analyst_notes", "alembic_version"}
         expected = existing | {"zeek_captures", "zeek_flows", "zeek_streams", "upload_jobs", "upload_chunks",
-                               "alert_explanations"}
+                               "alert_explanations", "company_workspaces", "workspace_members", "workspace_role_changes",
+                               "website_events", "website_sources", "website_alert_groups",
+                               "website_alert_dispositions", "website_alert_votes", "website_review_audit",
+                               "website_notice_recipients", "website_notices", "website_cases"}
         self.assertEqual(set(inspect(self.engine).get_table_names()), expected)
         with self.engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one(),

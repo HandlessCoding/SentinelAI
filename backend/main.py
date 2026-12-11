@@ -20,6 +20,11 @@ from backend.schemas import MAX_BATCH_SIZE
 from backend.traffic import router as traffic_router
 from backend.upload_jobs import router as upload_jobs_router
 from backend.upload_jobs import upload_jobs_enabled
+from backend.website_case_routes import website_case_router
+from backend.website_notice_routes import website_notice_router
+from backend.website_review_routes import website_review_router
+from backend.website_routes import website_source_router
+from backend.workspace_routes import company_workspace_router
 from ml.inference import DEFAULT_ARTIFACT_DIR, FROZEN_PIPELINE_SHA256, load_model
 
 logger = logging.getLogger(__name__)
@@ -30,10 +35,11 @@ def load_local_model():
     return load_model(repository_root / DEFAULT_ARTIFACT_DIR, expected_pipeline_sha256=FROZEN_PIPELINE_SHA256)
 
 
-def create_app(model_loader=load_local_model, *, offline_context=None):
+def create_app(model_loader=load_local_model, *, offline_context=None, workspace_identity=None, website_test_inbox=None):
     @asynccontextmanager
     async def lifespan(app):
-        app.state.model = model_loader()
+        if workspace_identity is None:
+            app.state.model = model_loader()
         yield
 
     app = FastAPI(
@@ -68,6 +74,16 @@ def create_app(model_loader=load_local_model, *, offline_context=None):
         logger.error("Database request failed (%s)", type(error).__name__)
         return JSONResponse(status_code=503, content={"detail": "Database unavailable."})
 
+    if workspace_identity is not None:
+        if app.state.local_auth is not None:
+            raise ValueError("Company identities cannot be combined with legacy local authentication.")
+        app.include_router(company_workspace_router(workspace_identity))
+        app.include_router(website_source_router(workspace_identity, test_inbox=website_test_inbox))
+        if website_test_inbox is not None:
+            app.include_router(website_notice_router(workspace_identity, website_test_inbox))
+        app.include_router(website_review_router(workspace_identity))
+        app.include_router(website_case_router(workspace_identity))
+        return app
     app.include_router(auth_router)
     app.include_router(router)
     app.include_router(investigation_router)
