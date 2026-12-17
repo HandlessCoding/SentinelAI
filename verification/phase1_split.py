@@ -1,0 +1,154 @@
+"""Exact whole-network planning on externally reviewed aggregate receipts only.
+
+A receipt attests rights, unique canonical events, labels, feature parity and
+complete global link IDs. Never infer those claims from a file name or count.
+This module cannot authorize fitting. It deliberately has no raw-data loader.
+"""
+
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from itertools import product
+
+REQUIRED = frozenset(
+    {"botnet", "infiltration", "ddos", "dos", "brute_force", "web", "interception", "reconnaissance"}
+)
+ROLES = ("train", "validation", "calibration", "evaluation")
+MAX_PLANS = 1_000_000
+
+
+@dataclass(frozen=True)
+class Block:
+    """One indivisible network. Role is fixed, free, or reserved."""
+
+    project: str
+    role: str
+    links: frozenset[str]
+    counts: dict[tuple[str, str], int]
+    receipt: str
+
+
+@dataclass(frozen=True)
+class Proposal:
+    rows: int
+    roles: tuple[str, ...]
+
+
+def _id(value: str) -> bool:
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", value)) and value not in {
+        "unknown",
+        "none",
+        "unverified",
+    }
+
+
+def _choices(block: Block) -> tuple[str, ...]:
+    if block.role not in (*ROLES, "free", "reserved"):
+        raise ValueError("Invalid role")
+    if block.role == "reserved" or not _id(block.receipt):
+        return ("reserved",)
+    if not _id(block.project) or not block.counts:
+        raise ValueError("Invalid project or empty receipt")
+    for kind in ("network", "capture", "device", "episode"):
+        ids = [x.removeprefix(kind + "-") for x in block.links if x.startswith(kind + "-")]
+        if not ids or not all(map(_id, ids)):
+            raise ValueError("Incomplete identity")
+    for (family, variant), n in block.counts.items():
+        if not _id(family) or not _id(variant) or type(n) is not int or n < 1:
+            raise ValueError("Invalid stratum")
+    if block.role == "free":
+        return (*ROLES, "unused")
+    return (block.role,)
+
+
+def _coverage(blocks, roles, families):
+    by_role = defaultdict(set)
+    evaluations = 0
+    for b, r in zip(blocks, roles, strict=True):
+        labels = {label for label, _ in b.counts}
+        if r == "evaluation":
+            if "benign" not in labels or len(labels) < 2:
+                return False
+            evaluations += 1
+        by_role[r].update(labels)
+    return (
+        evaluations >= 2
+        and by_role["evaluation"] >= families | {"benign"}
+        and all("benign" in by_role[r] and len(by_role[r]) >= 2 for r in ("validation", "calibration"))
+    )
+
+
+def _volume(training, families):
+    totals = Counter()
+    attacks = Counter()
+    sources = Counter()
+    variants = defaultdict(set)
+    for b in training:
+        for (family, variant), n in b.counts.items():
+            totals[b.project] += n
+            if family != "benign":
+                attacks[family] += n
+                sources[b.project] += n
+                variants[family].add(variant)
+    n = totals.total()
+    a = attacks.total()
+    if n < 14_000_000 or a == n or any(len(variants[f]) < 2 for f in families):
+        return 0
+    core = {p for p in totals if 20 * totals[p] >= n and 20 * sources[p] >= a}
+    if len(core) < 3 or "aws" not in core:
+        return 0
+    if 2 * max(totals.values()) > n or 2 * max(sources.values()) > a or 4 * max(attacks.values()) > a:
+        return 0
+    return n
+
+
+def plan(blocks: list[Block]) -> Proposal | None:
+    """Maximize over whole networks. Reject shared links until consolidated upstream."""
+    seen = set()
+    receipts = set()
+    families = set(REQUIRED)
+    choices = []
+    size = 1
+    for b in blocks:
+        if b.receipt and b.receipt.strip().casefold() in receipts:
+            raise ValueError("Repeated receipt")
+        receipts.add(b.receipt.strip().casefold())
+        links = {x.strip().casefold() for x in b.links}
+        if not links or seen & links:
+            return None
+        seen.update(links)
+        options = _choices(b)
+        if options != ("reserved",):
+            families.update(f for f, _ in b.counts if f != "benign")
+        size *= len(options)
+        if size > MAX_PLANS:
+            raise ValueError("Search budget exceeded, no maximum established")
+        choices.append(options)
+    best = None
+    for roles in product(*choices):
+        if not _coverage(blocks, roles, families):
+            continue
+        rows = _volume([b for b, r in zip(blocks, roles, strict=True) if r == "train"], families)
+        if rows and (best is None or rows > best.rows):
+            best = Proposal(rows, roles)
+    return best
+
+
+def reconcile_events(blocks, events):
+    """Check a sorted, source-independent SHA-256 ledger against the reviewed blocks.
+
+    Caller supplies (digest, block index, family, variant) for every approved
+    event, including unused candidate networks. Never open reserved data.
+    """
+    remaining = [Counter(b.counts) if _choices(b) != ("reserved",) else Counter() for b in blocks]
+    previous = ""
+    for digest, i, family, variant in events:
+        if not re.fullmatch("[0-9a-f]{64}", digest) or digest <= previous:
+            raise ValueError("Invalid, repeated or unordered event fingerprint")
+        if type(i) is not int or not 0 <= i < len(blocks) or remaining[i][family, variant] < 1:
+            raise ValueError("Unrecognized or excess event")
+        remaining[i][family, variant] -= 1
+        previous = digest
+    if any(c.total() for c in remaining):
+        raise ValueError("Incomplete ledger")
+    return plan(blocks)

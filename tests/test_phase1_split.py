@@ -1,0 +1,105 @@
+"""Synthetic aggregate receipts only. Never open a recording."""
+
+import unittest
+from dataclasses import replace
+from verification.phase1_split import Block, REQUIRED, plan
+
+
+def fixture():
+    blocks = []
+    for i, (project, role) in enumerate(
+        [
+            ("aws", "train"),
+            ("ton", "train"),
+            ("ait", "train"),
+            ("d", "validation"),
+            ("e", "calibration"),
+            ("f", "evaluation"),
+            ("g", "evaluation"),
+        ]
+    ):
+        counts = {("benign", "baseline"): 4_600_000}
+        for family in REQUIRED:
+            for variant in ("first", "second"):
+                counts[family, variant] = 25_000
+        blocks.append(
+            Block(
+                project,
+                role,
+                frozenset({f"network-{i}", f"capture-{i}", f"episode-{i}", f"device-{i}"}),
+                counts,
+                "receipt-" + str(i),
+            )
+        )
+    return blocks
+
+
+class SplitTests(unittest.TestCase):
+    def test_maximum_and_floor(self):
+        blocks = fixture()
+        self.assertGreater(plan(blocks).rows, 14_000_000)
+        small = [replace(b, counts={k: 1 for k in b.counts}) for b in blocks]
+        self.assertIsNone(plan(small))
+        extra = replace(
+            blocks[2],
+            project="extra",
+            links=frozenset({"network-x", "device-x", "capture-x", "episode-x"}),
+            receipt="extra",
+        )
+        best = plan(blocks + [extra])
+        self.assertEqual(best.rows, 4 * sum(extra.counts.values()))
+
+    def test_overlap_and_reuse(self):
+        for link in fixture()[0].links:
+            b = fixture()
+            b[-1] = replace(b[-1], links=b[-1].links | {link.upper()})
+            self.assertIsNone(plan(b))
+        b = fixture()
+        with self.assertRaises(ValueError):
+            plan(b + [b[0]])
+
+    def test_reject_concentration_and_missing_evidence(self):
+        for edit in (
+            dict(receipt=""),
+            dict(project="other"),
+            dict(counts={("benign", "baseline"): 50_000_000}),
+            dict(role="reserved"),
+        ):
+            b = fixture()
+            b[0] = replace(b[0], **edit)
+            self.assertIsNone(plan(b))
+        b = fixture()
+        for i in range(3):
+            b[i] = replace(b[i], counts={k: n for k, n in b[i].counts.items() if k != ("botnet", "first")})
+        self.assertIsNone(plan(b))
+
+    def test_mixed_evaluation_and_locked_roles(self):
+        b = fixture()
+        b[-1] = replace(b[-1], counts={("benign", "baseline"): 1})
+        self.assertIsNone(plan(b))
+        self.assertIsNone(plan([]))
+
+    def test_free_roles_and_cap(self):
+        b = fixture()
+        b[3:] = [replace(x, role="free") for x in b[3:]]
+        result = plan(b)
+        self.assertEqual(result.roles.count("evaluation"), 2)
+        self.assertEqual(result.roles.count("train"), 3)
+        b[0] = replace(b[0], counts={k: 4 * n for k, n in b[0].counts.items()})
+        self.assertIsNone(plan(b))
+
+    def test_sorted_global_ledger(self):
+        from verification.phase1_split import reconcile_events
+
+        b = [replace(x, counts={("benign", "base"): 1}) for x in fixture()[:2]]
+        first = ("1" * 64, 0, "benign", "base")
+        last = ("2" * 64, 1, "benign", "base")
+        self.assertIsNone(reconcile_events(b, [first, last]))
+        for invalid in (
+            [first],
+            [last, first],
+            [first, ("1" * 64, 1, "benign", "base")],
+            [first, ("2" * 64, 0, "benign", "base")],
+        ):
+            with self.assertRaises(ValueError):
+                reconcile_events(b, invalid)
