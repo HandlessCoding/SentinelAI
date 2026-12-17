@@ -1,0 +1,145 @@
+{
+  "42": {
+    "csv": 2824636,
+    "matched": 2446386,
+    "botnet_candidate": 40915,
+    "normal_candidate": 30206,
+    "csv_key_collision": 0,
+    "binary_key_collision": 0,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "43": {
+    "csv": 1808122,
+    "matched": 1590363,
+    "botnet_candidate": 20752,
+    "normal_candidate": 9055,
+    "csv_key_collision": 1,
+    "binary_key_collision": 1,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "44": {
+    "csv": 4710638,
+    "matched": 4326053,
+    "botnet_candidate": 26738,
+    "normal_candidate": 115837,
+    "csv_key_collision": 14,
+    "binary_key_collision": 14,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "45": {
+    "csv": 1121076,
+    "matched": 1022941,
+    "botnet_candidate": 1277,
+    "normal_candidate": 25132,
+    "csv_key_collision": 2,
+    "binary_key_collision": 2,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "46": {
+    "csv": 129832,
+    "matched": 127372,
+    "botnet_candidate": 901,
+    "normal_candidate": 4676,
+    "csv_key_collision": 0,
+    "binary_key_collision": 0,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "47": {
+    "csv": 558919,
+    "matched": 515933,
+    "botnet_candidate": 4626,
+    "normal_candidate": 7436,
+    "csv_key_collision": 0,
+    "binary_key_collision": 0,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "48": {
+    "csv": 114077,
+    "matched": 112094,
+    "botnet_candidate": 63,
+    "normal_candidate": 1676,
+    "csv_key_collision": 0,
+    "binary_key_collision": 0,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "49": {
+    "csv": 2954230,
+    "matched": 2659575,
+    "botnet_candidate": 6126,
+    "normal_candidate": 72309,
+    "csv_key_collision": 4,
+    "binary_key_collision": 4,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "50": {
+    "csv": 2087508,
+    "matched": 1899638,
+    "botnet_candidate": 184069,
+    "normal_candidate": 29804,
+    "csv_key_collision": 6,
+    "binary_key_collision": 6,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "51": {
+    "csv": 1309791,
+    "matched": 1090654,
+    "botnet_candidate": 340,
+    "normal_candidate": 14975,
+    "csv_key_collision": 2,
+    "binary_key_collision": 2,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "52": {
+    "csv": 107251,
+    "matched": 94153,
+    "botnet_candidate": 21,
+    "normal_candidate": 629,
+    "csv_key_collision": 0,
+    "binary_key_collision": 0,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "53": {
+    "csv": 325471,
+    "matched": 298725,
+    "botnet_candidate": 2028,
+    "normal_candidate": 7577,
+    "csv_key_collision": 2,
+    "binary_key_collision": 2,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  },
+  "54": {
+    "csv": 1925149,
+    "matched": 1710576,
+    "botnet_candidate": 39832,
+    "normal_candidate": 31636,
+    "csv_key_collision": 2,
+    "binary_key_collision": 2,
+    "label_disagree": 0,
+    "meter_disagree": 0,
+    "ambiguous_fields": 0
+  }
+}

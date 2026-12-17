@@ -114,3 +114,15 @@ The processed full-flow Parquet and a capture manifest supported the
 The trial did not fetch raw captures or establish independent field labels.
 [Dataset and license](https://doi.org/10.71486/dyxt-2r24) ·
 [Data descriptor](https://doi.org/10.1016/j.dib.2026.112717)
+
+## SWE497 Phase 1 follow-up, 17 December 2026
+
+[Qualification record and split decision](research/level-2/PHASE1_QUALIFICATION.md). These are aggregate development audits. Reuse clearance for a combined training or commercial deployment remains open. No raw logs, labels, archive contents, or trained artifacts belong in this repository.
+
+| Release | Attribution and access | Lineage and scope |
+|---|---|---|
+| [CTU-13](https://www.stratosphereips.org/datasets-ctu13/) | García, Grill, Stiborek and Zunino, [An empirical comparison of botnet detection methods](https://doi.org/10.1016/j.cose.2014.05.011). [Publisher CC BY statement](https://www.stratosphereips.org/datasets-overview). | Pair the bidirectional flow CSV and labeled Argus records for each CTU capture 42–54. Treat as a single project. Exclude background and reconcile related CTU releases. |
+| [AIT Netflow](https://doi.org/10.5281/zenodo.13168643) | AIT Austrian Institute of Technology, released on Zenodo under CC BY 4.0. Retain the deposit attribution and its cited source publications. | Derived from [AIT-LDS 2.0](https://doi.org/10.5281/zenodo.5789064). The eight testbeds and the host evidence are related. Partial host member checks do not certify the whole deposit or redistribution. |
+| [CAM-LDS](https://doi.org/10.5281/zenodo.18861762) | AIT Austrian Institute of Technology, CC BY 4.0. Cite the exact Zenodo deposit. | Scenario 3, six runs. Shared observations preclude independent run splits. Group with AIT for source accounting. |
+| [NF-ToN-IoT-v3](https://doi.org/10.48610/44d7c5e) | UQ data deposit. Preserve the UNSW attribution and upstream citations above. The UQ delivery page restricts commercial reuse. | One export from the TON_IoT lineage. The payload manifest matched. No independent credit for earlier exports. |
+| [Original AWS distribution](https://registry.opendata.aws/cse-cic-ids2018/) | CSE and UNB CIC, accessed 17 December 2026 for identity checks. See the original release terms above. | The previous no-acquisition statement described an earlier milestone. Seven processed CSVs and corresponding raw archives were already present in the separate SWE497 workspace. The campaign remains excluded. Earlier development exposure precludes assuming untouched independence for a related benchmark. |
