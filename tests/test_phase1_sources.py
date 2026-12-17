@@ -34,13 +34,10 @@ class SourceTests(unittest.TestCase):
         path.open = mock_open(read_data=data)
         self.assertEqual(profile(path)["cross_day"], 1)
 
-    def test_etag(self):
-        from verification.phase1.aws import etag
-        from unittest.mock import MagicMock
+    def test_inventory_does_not_grant_development_access(self):
+        from verification.phase1.aws import inventory
 
-        p = MagicMock()
-        p.open.return_value.__enter__.return_value.read.side_effect = [b"abc", b"def", b""]
-        self.assertEqual(etag(p), "4c8e93283780e078db9e0c6b9b3f8043-2")
+        self.assertEqual(inventory(), dict(day_pairs=7, role="reserved", row_linkage=False))
 
     def test_ctu_labels_are_anchored(self):
         from verification.phase1.ctu import classify

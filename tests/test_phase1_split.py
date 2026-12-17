@@ -2,7 +2,7 @@
 
 import unittest
 from dataclasses import replace
-from verification.phase1_split import Block, REQUIRED, plan
+from verification.phase1_split import Block, REQUIRED, _search as plan
 
 
 def fixture():
@@ -91,7 +91,7 @@ class SplitTests(unittest.TestCase):
     def test_sorted_global_ledger(self):
         from verification.phase1_split import reconcile_events
 
-        b = [replace(x, counts={("benign", "base"): 1}) for x in fixture()[:2]]
+        b = [replace(x, project="synthetic", counts={("benign", "base"): 1}) for x in fixture()[:2]]
         first = ("1" * 64, 0, "benign", "base")
         last = ("2" * 64, 1, "benign", "base")
         self.assertIsNone(reconcile_events(b, [first, last]))
@@ -111,3 +111,9 @@ class SplitTests(unittest.TestCase):
         incomplete = replace(optional, role="reserved", links=frozenset({"network-x"}))
         with self.assertRaises(ValueError):
             plan(b + [incomplete])
+
+    def test_catalog_exclusion_precedes_event_access(self):
+        from verification.phase1_split import reconcile_events
+
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            reconcile_events(fixture(), None)

@@ -124,7 +124,7 @@ def _assignments(blocks, choices):
                 stack.append((roles + (role,), seen | links))
 
 
-def plan(blocks: list[Block]) -> Proposal | None:
+def _search(blocks: list[Block]) -> Proposal | None:
     """Maximize training rows over reviewed blocks, including fixed exclusions."""
     receipts = set()
     choices = []
@@ -151,6 +151,8 @@ def reconcile_events(blocks, events):
     Caller supplies (digest, block index, family, variant) for every approved
     event, including unused candidate networks. Never open reserved data.
     """
+    if any(b.project == "aws" and b.role != "reserved" for b in blocks):
+        raise ValueError("CSE-CIC-IDS2018 parent is reserved by the dataset catalog")
     remaining = [Counter(b.counts) if _choices(b) != ("reserved",) else Counter() for b in blocks]
     previous = ""
     for digest, i, family, variant in events:
@@ -162,4 +164,4 @@ def reconcile_events(blocks, events):
         previous = digest
     if any(c.total() for c in remaining):
         raise ValueError("Incomplete ledger")
-    return plan(blocks)
+    return _search(blocks)
