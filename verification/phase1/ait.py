@@ -17,6 +17,8 @@ def member(z, suffix):
 
 def evidence(path, fingerprints):
     with ZipFile(path) as z:
+        if len(z.infolist()) > 100000 or sum(x.file_size for x in z.infolist()) > 8_000_000_000:
+            raise ValueError("CAM archive exceeds reviewed bounds")
         steps = [json.loads(line) for line in member(z, "/attackmate.json")]
         actions = [
             s for s in steps if "Initial Access" in (s["parameters"].get("metadata") or {}).get("tactics", "")
@@ -35,6 +37,8 @@ def evidence(path, fingerprints):
                 if event.get("event_type") == "flow":
                     key = hashlib.sha256(line.strip()).digest()
                     fingerprints.setdefault(key, set()).add(path.name)
+                    if len(flows) >= 10000:
+                        raise ValueError("Flow limit exceeded")
                     flows.append((event, key))
         counts["flows"] = len(flows)
         candidates = []
@@ -115,4 +119,7 @@ def run(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(Path(sys.argv[1])), indent=2))
+    try:
+        print(json.dumps(run(Path(sys.argv[1])), indent=2))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        sys.exit("Invalid or unavailable CAM evidence")

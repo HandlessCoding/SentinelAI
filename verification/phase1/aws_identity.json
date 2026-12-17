@@ -1,0 +1,65 @@
+{
+  "Original Network Traffic and Log data/Friday-16-02-2018/pcap.zip": {
+    "size": 38535667707,
+    "etag": "7ef6f23385e8cafe3427e5c612e41eeb-2297",
+    "tail_sha256": "18e701edb87820930ca4eb936068f338517fbd0dfedabf39b56e26177b82cdba"
+  },
+  "Original Network Traffic and Log data/Friday-23-02-2018/pcap.zip": {
+    "size": 59093922810,
+    "etag": "a39a7470586d7fd0930431980a5b0c31-3523",
+    "tail_sha256": "07a3cdd7ffde01f638107e9dbc50fce4a9e6edb0bbc7d5a83987054c13f70a1b"
+  },
+  "Original Network Traffic and Log data/Thursday-15-02-2018/pcap.zip": {
+    "size": 41283382768,
+    "etag": "e281e31b104af08f1e670e9bd703ff77-2461",
+    "tail_sha256": "56d733559ae54cb927f5ef0894e144fa3eeb0c933e1732f140dfd984e2084d28"
+  },
+  "Original Network Traffic and Log data/Thursday-22-02-2018/pcap.zip": {
+    "size": 50240938251,
+    "etag": "23f6eb47cd517efd60aa86fea92c5264-2995",
+    "tail_sha256": "7b77ce688180c46ca68e05783346c4893b1f6950d3cf81e30451854fda90d0a3"
+  },
+  "Original Network Traffic and Log data/Tuesday-20-02-2018/pcap.rar": {
+    "size": 44391980380,
+    "etag": "8aa242e62fde4eaa43d1ad66d545a213-2646",
+    "tail_sha256": "722ea9b91346177a17d7ff08dbe3f33c63d3e719df44c113a72e0b681ff484e6"
+  },
+  "Original Network Traffic and Log data/Wednesday-14-02-2018/pcap.zip": {
+    "size": 39913353098,
+    "etag": "845cbc33e555f5906ea5c9bc520113ab-2380",
+    "tail_sha256": "22cd28b5b1ec9deb89632a9ca71da3655d502652aa6fb9c7dac08265b08b833e"
+  },
+  "Original Network Traffic and Log data/Wednesday-21-02-2018/pcap.zip": {
+    "size": 53462820707,
+    "etag": "d8e019df7ae51d9fefb558f57cdfb5f9-3187",
+    "tail_sha256": "87080c2bca39f55e21dccec1f64bc7051c14b758e2f7687acb13d6b9c4fd5fba"
+  },
+  "Processed Traffic Data for ML Algorithms/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 333723605,
+    "etag": "e68ef27c09c98ba91fe3c6b1108a18b9-20"
+  },
+  "Processed Traffic Data for ML Algorithms/Friday-23-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 382840456,
+    "etag": "472d63fb3c1285ce2f1e25617ba8cba5-23"
+  },
+  "Processed Traffic Data for ML Algorithms/Thuesday-20-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 4054925350,
+    "etag": "49075d3ee07bcd47e1aae3f059953799-242"
+  },
+  "Processed Traffic Data for ML Algorithms/Thursday-15-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 375945899,
+    "etag": "eb1dc2ec76efe09c8995f28bfa4c8656-23"
+  },
+  "Processed Traffic Data for ML Algorithms/Thursday-22-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 382636202,
+    "etag": "2bfbfdc038eb59f60bb725d9f3ede5d7-23"
+  },
+  "Processed Traffic Data for ML Algorithms/Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 358223333,
+    "etag": "46c0f45f8e6fe1edf1f08487448c102f-22"
+  },
+  "Processed Traffic Data for ML Algorithms/Wednesday-21-02-2018_TrafficForML_CICFlowMeter.csv": {
+    "size": 328893673,
+    "etag": "3a1d6b804ba9f6a3085973c2fa425883-20"
+  }
+}

@@ -5,6 +5,7 @@ import collections
 import csv
 import datetime
 import json
+import re
 import socket
 import struct
 import sys
@@ -48,14 +49,30 @@ def meter(s, q, b):
     return (0, 0) + values[:2]
 
 
+def classify(label):
+    if re.fullmatch(r"flow=From-Botnet-.+", label):
+        return "botnet"
+    if re.fullmatch(r"flow=(?:From-|To-)?Normal-.+", label):
+        return "normal"
+    return "unknown"
+
+
 def reconcile(i):
+    if not 42 <= i <= 54:
+        raise ValueError("Outside CTU-13")
     c = collections.Counter()
     lookup = {}
     seen = set()
     with open(f"{i}.argus", "rb") as f:
         for data in records(f):
             c["binary"] += 1
-            d = {t: (s, q, b) for t, s, q, b in parts(data)}
+            if c["binary"] > 5_000_000:
+                raise ValueError("Binary count limit")
+            fields = list(parts(data))
+            d = {t: (s, q, b) for t, s, q, b in fields}
+            if len(d) != len(fields):
+                c["ambiguous_fields"] += 1
+                continue
             if not {2, 3, 16, 102} <= d.keys():
                 continue
             s, q, b = d[2]
@@ -79,7 +96,9 @@ def reconcile(i):
         next(r)
         for x in r:
             c["csv"] += 1
-            tag = "botnet" if "Botnet" in x[14] else "normal" if "Normal" in x[14] else "background"
+            if len(x) != 15 or c["csv"] > 5_000_000:
+                raise ValueError("CSV shape limit")
+            tag = classify(x[14])
             c[tag] += 1
             if x[2] not in ("tcp", "udp"):
                 continue
@@ -117,7 +136,7 @@ def reconcile(i):
             if (sp + dp, sb + db, sb) != tuple(map(int, x[11:14])):
                 c["meter_disagree"] += 1
                 continue
-            if tag != "background" and 0 < sp + dp <= 4294967295:
+            if tag != "unknown" and 0 < sp + dp <= 4294967295:
                 counts[k] = (tag, sp, dp)
             c["matched"] += 1
     for tag, sp, dp in counts.values():
@@ -129,5 +148,8 @@ def reconcile(i):
 
 
 if __name__ == "__main__":
-    for i in sys.argv[1:]:
-        print(int(i), json.dumps(reconcile(int(i))), flush=True)
+    try:
+        for i in sys.argv[1:]:
+            print(int(i), json.dumps(reconcile(int(i))), flush=True)
+    except (OSError, ValueError, IndexError, struct.error, csv.Error):
+        sys.exit("Invalid or unavailable CTU evidence")

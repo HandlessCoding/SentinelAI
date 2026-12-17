@@ -8,7 +8,6 @@ This module cannot authorize fitting. It deliberately has no raw-data loader.
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import product
 
 REQUIRED = frozenset(
     {"botnet", "infiltration", "ddos", "dos", "brute_force", "web", "interception", "reconnaissance"}
@@ -45,14 +44,14 @@ def _id(value: str) -> bool:
 def _choices(block: Block) -> tuple[str, ...]:
     if block.role not in (*ROLES, "free", "reserved"):
         raise ValueError("Invalid role")
-    if block.role == "reserved" or not _id(block.receipt):
-        return ("reserved",)
-    if not _id(block.project) or not block.counts:
-        raise ValueError("Invalid project or empty receipt")
     for kind in ("network", "capture", "device", "episode"):
         ids = [x.removeprefix(kind + "-") for x in block.links if x.startswith(kind + "-")]
         if not ids or not all(map(_id, ids)):
             raise ValueError("Incomplete identity")
+    if block.role == "reserved" or not _id(block.receipt):
+        return ("reserved",)
+    if not _id(block.project) or not block.counts:
+        raise ValueError("Invalid project or empty receipt")
     for (family, variant), n in block.counts.items():
         if not _id(family) or not _id(variant) or type(n) is not int or n < 1:
             raise ValueError("Invalid stratum")
@@ -102,33 +101,45 @@ def _volume(training, families):
     return n
 
 
+def _assignments(blocks, choices):
+    """Bound the search and park free blocks that collide with an active identity."""
+    order = sorted(range(len(blocks)), key=lambda i: len(choices[i]))
+    stack = [((), frozenset())]
+    visited = 0
+    while stack:
+        roles, seen = stack.pop()
+        visited += 1
+        if visited > MAX_PLANS:
+            raise ValueError("Search budget exceeded, no maximum established")
+        if len(roles) == len(blocks):
+            by_index = dict(zip(order, roles, strict=True))
+            yield tuple(by_index[i] for i in range(len(blocks)))
+            continue
+        i = order[len(roles)]
+        links = frozenset(x.strip().casefold() for x in blocks[i].links)
+        for role in reversed(choices[i]):
+            if role == "unused":
+                stack.append((roles + (role,), seen))
+            elif not links & seen:
+                stack.append((roles + (role,), seen | links))
+
+
 def plan(blocks: list[Block]) -> Proposal | None:
-    """Maximize over whole networks. Reject shared links until consolidated upstream."""
-    seen = set()
+    """Maximize training rows over reviewed blocks, including fixed exclusions."""
     receipts = set()
-    families = set(REQUIRED)
     choices = []
-    size = 1
     for b in blocks:
         if b.receipt and b.receipt.strip().casefold() in receipts:
             raise ValueError("Repeated receipt")
         receipts.add(b.receipt.strip().casefold())
-        links = {x.strip().casefold() for x in b.links}
-        if not links or seen & links:
-            return None
-        seen.update(links)
-        options = _choices(b)
-        if options != ("reserved",):
-            families.update(f for f, _ in b.counts if f != "benign")
-        size *= len(options)
-        if size > MAX_PLANS:
-            raise ValueError("Search budget exceeded, no maximum established")
-        choices.append(options)
+        choices.append(_choices(b))
     best = None
-    for roles in product(*choices):
+    for roles in _assignments(blocks, choices):
+        active = [(b, r) for b, r in zip(blocks, roles, strict=True) if r in ROLES]
+        families = REQUIRED | {f for b, _ in active for f, _ in b.counts if f != "benign"}
         if not _coverage(blocks, roles, families):
             continue
-        rows = _volume([b for b, r in zip(blocks, roles, strict=True) if r == "train"], families)
+        rows = _volume([b for b, r in active if r == "train"], families)
         if rows and (best is None or rows > best.rows):
             best = Proposal(rows, roles)
     return best

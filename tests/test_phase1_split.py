@@ -103,3 +103,11 @@ class SplitTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 reconcile_events(b, invalid)
+
+    def test_exclusions_and_conflicting_optional_block(self):
+        b = fixture()
+        optional = replace(b[0], receipt="optional", role="free", counts={("other", "one"): 1})
+        self.assertEqual(plan(b + [optional]).roles[-1], "unused")
+        incomplete = replace(optional, role="reserved", links=frozenset({"network-x"}))
+        with self.assertRaises(ValueError):
+            plan(b + [incomplete])

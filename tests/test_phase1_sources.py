@@ -41,3 +41,25 @@ class SourceTests(unittest.TestCase):
         p = MagicMock()
         p.open.return_value.__enter__.return_value.read.side_effect = [b"abc", b"def", b""]
         self.assertEqual(etag(p), "4c8e93283780e078db9e0c6b9b3f8043-2")
+
+    def test_ctu_labels_are_anchored(self):
+        from verification.phase1.ctu import classify
+
+        self.assertEqual(classify("flow=From-Botnet-V42-UDP"), "botnet")
+        self.assertEqual(classify("flow=To-Normal-V42"), "normal")
+        for label in ("unknown-Botnet", "flow=From-Background", "flow=NotNormal"):
+            self.assertEqual(classify(label), "unknown")
+
+    def test_cached_archive_bounds(self):
+        from verification.phase1.ait_host import CachedZip
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "demo4-8.part").write_bytes(b"abcd")
+            data = CachedZip(path, "demo", 8)
+            with self.assertRaises(OSError):
+                data.read(2)
+            data.seek(-3, 2)
+            self.assertEqual(data.read(), b"bcd")
