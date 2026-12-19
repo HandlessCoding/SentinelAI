@@ -60,3 +60,23 @@ class SourceTests(unittest.TestCase):
                 data.read(2)
             data.seek(-3, 2)
             self.assertEqual(data.read(), b"bcd")
+
+
+class SupplementTests(unittest.TestCase):
+    def test_quarantine_entire_repeated_key(self):
+        from verification.phase1.supplement import summarize
+
+        counts = summarize(
+            {1: [("x", "benign"), ("y", "initial")], 2: [("x", "unknown")], 3: [("x", "initial")]}
+        )
+        self.assertEqual(counts["benign"], 0)
+        self.assertEqual(counts["initial"], 1)
+        self.assertEqual(counts["cross_capture_keys"], 1)
+        self.assertEqual(counts["conflicting_keys"], 1)
+
+    def test_packet_pair_bounds(self):
+        from verification.phase1.supplement import packets
+
+        self.assertTrue(packets("0", "4294967295"))
+        for bad in ["-1", "4294967296", "", "0", "1.2"]:
+            self.assertFalse(packets(bad, "0"))

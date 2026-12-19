@@ -42,6 +42,10 @@ def _id(value: str) -> bool:
 
 
 def _choices(block: Block) -> tuple[str, ...]:
+    # A different export or a pool containing the campaign is still reserved.
+    compact = re.sub("[^a-z0-9]", "", block.project.casefold())
+    if block.role != "reserved" and (compact.startswith(("aws", "nfuqnids")) or "csecicids2018" in compact):
+        raise ValueError("CSE-CIC-IDS2018 parent is reserved by the dataset catalog")
     if block.role not in (*ROLES, "free", "reserved"):
         raise ValueError("Invalid role")
     for kind in ("network", "capture", "device", "episode"):
@@ -94,7 +98,7 @@ def _volume(training, families):
     if n < 14_000_000 or a == n or any(len(variants[f]) < 2 for f in families):
         return 0
     core = {p for p in totals if 20 * totals[p] >= n and 20 * sources[p] >= a}
-    if len(core) < 3 or "aws" not in core:
+    if len(core) < 3:
         return 0
     if 2 * max(totals.values()) > n or 2 * max(sources.values()) > a or 4 * max(attacks.values()) > a:
         return 0
@@ -151,8 +155,6 @@ def reconcile_events(blocks, events):
     Caller supplies (digest, block index, family, variant) for every approved
     event, including unused candidate networks. Never open reserved data.
     """
-    if any(b.project == "aws" and b.role != "reserved" for b in blocks):
-        raise ValueError("CSE-CIC-IDS2018 parent is reserved by the dataset catalog")
     remaining = [Counter(b.counts) if _choices(b) != ("reserved",) else Counter() for b in blocks]
     previous = ""
     for digest, i, family, variant in events:

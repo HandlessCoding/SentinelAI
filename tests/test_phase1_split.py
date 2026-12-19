@@ -9,7 +9,7 @@ def fixture():
     blocks = []
     for i, (project, role) in enumerate(
         [
-            ("aws", "train"),
+            ("genis", "train"),
             ("ton", "train"),
             ("ait", "train"),
             ("d", "validation"),
@@ -61,7 +61,7 @@ class SplitTests(unittest.TestCase):
     def test_reject_concentration_and_missing_evidence(self):
         for edit in (
             dict(receipt=""),
-            dict(project="other"),
+            dict(project="ton"),
             dict(counts={("benign", "baseline"): 50_000_000}),
             dict(role="reserved"),
         ):
@@ -116,4 +116,32 @@ class SplitTests(unittest.TestCase):
         from verification.phase1_split import reconcile_events
 
         with self.assertRaisesRegex(ValueError, "reserved"):
-            reconcile_events(fixture(), None)
+            reconcile_events([replace(fixture()[0], project="aws")], None)
+
+    def test_catalog_variants_and_pool_are_never_candidates(self):
+        from verification.phase1_split import reconcile_events
+
+        for project in (
+            "aws",
+            "nf-cse-cic-ids2018-v2",
+            "cse-cic-ids2018",
+            "nf-uq-nids-v3",
+            "nf_cse_cic_ids2018_v1",
+            "aws-2018",
+        ):
+            b = fixture()
+            b[0] = replace(b[0], project=project)
+            with self.assertRaisesRegex(ValueError, "reserved"):
+                plan(b)
+            with self.assertRaisesRegex(ValueError, "reserved"):
+                reconcile_events(b, None)
+            b[0] = replace(b[0], role="reserved")
+            self.assertIsNone(plan(b))
+
+    def test_floor_inclusive_and_three_independent_projects(self):
+        b = fixture()
+        for i, amount in enumerate((6000000, 5000000, 3000000)):
+            b[i] = replace(b[i], counts={**b[i].counts, ("benign", "baseline"): amount - 400000})
+        self.assertEqual(plan(b).rows, 14_000_000)
+        b[0] = replace(b[0], counts={**b[0].counts, ("benign", "baseline"): 5599999})
+        self.assertIsNone(plan(b))
