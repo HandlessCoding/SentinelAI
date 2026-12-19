@@ -1,0 +1,166 @@
+{
+  "inputs": {
+    "ton": {
+      "benign": 14523801,
+      "ddos": 4138718,
+      "web": 1781041,
+      "brute_force": 1537315,
+      "recon": 1357106,
+      "dos": 187746,
+      "mitm": 2810,
+      "ransomware": 3971
+    },
+    "genis": {
+      "benign": 36436,
+      "dos": 2707585,
+      "brute_force": 25734
+    },
+    "ait": {
+      "benign": 2844742,
+      "recon": 383854,
+      "brute_force": 2525,
+      "exfiltration": 183097
+    },
+    "ctu": {
+      "benign": 350948,
+      "botnet": 327688
+    },
+    "cesnet": {
+      "benign": 1341435,
+      "brute_force": 41215
+    },
+    "farm": {
+      "benign": 3292,
+      "recon": 623,
+      "mitm": 340,
+      "ddos": 3
+    },
+    "iot_sfc": {
+      "dos": 714237,
+      "recon": 2785270,
+      "brute_force": 89592,
+      "mitm": 7393,
+      "ddos": 292735,
+      "benign": 0
+    }
+  },
+  "result": {
+    "rows": 24277488,
+    "attacks": 13687288,
+    "core": [
+      "ton",
+      "genis",
+      "iot_sfc"
+    ],
+    "selected": {
+      "ton": {
+        "benign": 6013347,
+        "ddos": 3129084,
+        "web": 1455027,
+        "brute_force": 1537315,
+        "recon": 0,
+        "dos": 0,
+        "mitm": 0,
+        "ransomware": 3971
+      },
+      "genis": {
+        "benign": 36436,
+        "dos": 2707585,
+        "brute_force": 25734
+      },
+      "ait": {
+        "benign": 2844742,
+        "recon": 383854,
+        "brute_force": 2525,
+        "exfiltration": 183097
+      },
+      "ctu": {
+        "benign": 350948,
+        "botnet": 327688
+      },
+      "cesnet": {
+        "benign": 1341435,
+        "brute_force": 41215
+      },
+      "farm": {
+        "benign": 3292,
+        "recon": 623,
+        "mitm": 340,
+        "ddos": 3
+      },
+      "iot_sfc": {
+        "dos": 714237,
+        "recon": 2785270,
+        "brute_force": 89592,
+        "mitm": 7393,
+        "ddos": 292735
+      }
+    }
+  },
+  "status": "diagnostic_only",
+  "omissions": [
+    "role assignment",
+    "capture and episode integrity",
+    "complete family and variant coverage",
+    "admission review"
+  ],
+  "screens": {
+    "uwf": {
+      "observed": {
+        "Fall24-2": 145665,
+        "initial_labels": 38,
+        "Sum25-1": 58131,
+        "Sum25-2": 93251
+      },
+      "unique_screen": {
+        "unknown": 72753,
+        "other_attack": 147447,
+        "repeated_keys": 587,
+        "rows_in_repeated_keys": 1174,
+        "conflicting_keys": 587,
+        "initial": 38,
+        "benign": 75635
+      }
+    },
+    "cesnet": {
+      "observed": {
+        "rows": 97121
+      },
+      "unique_screen": {
+        "Miori": 2970,
+        "Mirai": 60377,
+        "Kaiji": 2069,
+        "Gafgyt": 17518,
+        "unknown": 12033,
+        "Xorbot": 1520,
+        "Hailbot": 634
+      }
+    },
+    "iot_sfc": {
+      "counts": {
+        "rows": 42020554,
+        "connections": 11769551,
+        "excess": 17,
+        "unresolved_or_repeated": 4495966
+      },
+      "window_count": 302,
+      "provisional": {
+        "outside_window_background": 2366782,
+        "cameraTapoC200Attack": 133641,
+        "scanning": 2785270,
+        "HydraBruteForce": 89473,
+        "HttpFlood": 137739,
+        "udpFlood": 4235,
+        "slowloris": 14940,
+        "synFlood": 646917,
+        "botnetSim": 292735,
+        "mitmArpSpoof": 7393,
+        "mqtt_dos": 699297,
+        "mqtt_spoof": 3431,
+        "mqtt_sniff": 4085,
+        "mqtt_malformed": 87528,
+        "mqtt_brute_force": 119
+      }
+    }
+  }
+}

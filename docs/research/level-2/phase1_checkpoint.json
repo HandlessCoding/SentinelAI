@@ -1,17 +1,35 @@
 {
-  "date": "2026-12-17",
   "status": "blocked",
   "training_authorized": false,
   "minimum_training_rows": 14000000,
   "maximum_training_rows": null,
   "feasible": false,
-  "reason": "mandatory_project_reserved",
+  "reason": "no_reviewed_multi_network_event_ledger",
   "sources": {
     "aws": "reserved_parent_campaign",
     "ton": "quarantine_missing_original_capture_map",
     "ctu": "quarantine_direction_parity_and_related_networks",
-    "ait": "quarantine_ambiguous_uploads_and_shared_runs"
+    "ait": "quarantine_ambiguous_uploads_and_shared_runs",
+    "uwf": "quarantine_no_success_evidence",
+    "cesnet": "quarantine_class_source_confounding_and_count_mismatch",
+    "iot_sfc": "quarantine_window_and_actor_attribution",
+    "farm": "quarantine_unresolved_floods_and_rights",
+    "genis": "quarantine_group_and_exporter_review"
   },
   "certified_rows": 0,
-  "new_assignments": {"train": [], "validation": [], "calibration": [], "evaluation": []}
+  "new_assignments": {
+    "train": [],
+    "validation": [],
+    "calibration": [],
+    "evaluation": []
+  },
+  "policy": "Option A",
+  "previous_checkpoint": "3e7442033cb0322ba1de426ab95672676d708aac",
+  "minimum_core_projects": 3,
+  "missing_evidence": [
+    "second verified infiltration variant",
+    "globally reconciled event and capture identities",
+    "two independent mixed evaluation networks with required coverage",
+    "cross-exporter feature parity"
+  ]
 }

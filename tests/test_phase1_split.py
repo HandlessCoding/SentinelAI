@@ -149,3 +149,46 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(plan(b).rows, 14_000_000)
         b[0] = replace(b[0], counts={**b[0].counts, ("benign", "baseline"): 5599999})
         self.assertIsNone(plan(b))
+
+
+class CheckpointTests(unittest.TestCase):
+    def test_relaxed_capacity_is_tight_and_separate_from_admission(self):
+        import json
+        from pathlib import Path
+        from collections import Counter
+        from verification.phase1.iot_screen import LABELS
+
+        root = Path(__file__).resolve().parents[1] / "docs/research/level-2"
+        data = json.loads((root / "phase1_arithmetic.json").read_text())
+        checkpoint = json.loads((root / "phase1_checkpoint.json").read_text())
+        self.assertFalse(checkpoint["training_authorized"])
+        self.assertFalse(any(checkpoint["new_assignments"].values()))
+        self.assertEqual(checkpoint["sources"]["aws"], "reserved_parent_campaign")
+        self.assertEqual(data["status"], "diagnostic_only")
+        self.assertNotIn("aws", data["inputs"])
+        self.assertLessEqual(
+            set(data["screens"]["iot_sfc"]["provisional"]), LABELS | {"outside_window_background"}
+        )
+        result = data["result"]
+        n = result["rows"]
+        a = result["attacks"]
+        self.assertEqual(n, 2 * sum(sum(v.values()) for p, v in data["inputs"].items() if p != "ton"))
+        families = Counter()
+        core = set()
+        for project, selected in result["selected"].items():
+            for k, v in selected.items():
+                self.assertGreaterEqual(v, 0)
+                self.assertLessEqual(v, data["inputs"][project][k])
+            total = sum(selected.values())
+            attacks = total - selected.get("benign", 0)
+            self.assertLessEqual(2 * total, n)
+            self.assertLessEqual(2 * attacks, a)
+            if total * 20 >= n and attacks * 20 >= a:
+                core.add(project)
+            families.update(selected)
+        self.assertEqual(families.total(), n)
+        self.assertEqual(n - families.pop("benign"), a)
+        self.assertLessEqual(4 * max(families.values()), a)
+        self.assertGreaterEqual(len(core), 3)
+        self.assertEqual(set(result["core"]), core)
+        self.assertNotIn("infiltration", families)
