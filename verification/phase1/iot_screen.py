@@ -13,6 +13,14 @@ import sys
 import zipfile
 from pathlib import Path
 
+from verification.phase1.supplement import packets
+
+SCHEMA = "e0b0375a6efde4f73a674e3a1d508a9f124b08ece90eac36d03c03b799d1c6d6"
+LABELS = frozenset(
+    "mqtt_brute_force mqtt_malformed synFlood slowloris mitmArpSpoof mqtt_spoof mqtt_sniff scanning HydraBruteForce HttpFlood udpFlood botnetSim mqtt_dos cameraTapoC200Attack".split()
+)
+EXPECTED = 42020554
+
 
 def screen(root):
     text = (root / "all_attacks_logs.json").read_text()
@@ -35,11 +43,11 @@ def screen(root):
             raise ValueError("Archive exceeds release size")
         rows = csv.reader(io.TextIOWrapper(z.open("iot_dataset_v7.csv"), encoding="utf8", newline=""))
         h = next(rows)
-        if h[11:13] != ["orig_pkts", "resp_pkts"] or h[-6] != "log_type":
+        if hashlib.sha256(",".join(h).encode()).hexdigest() != SCHEMA:
             raise ValueError("Unexpected schema")
         for r in rows:
             c["rows"] += 1
-            if c["rows"] > 42020554:
+            if c["rows"] > EXPECTED:
                 raise ValueError("Unexpected release")
             if len(r) != len(h):
                 raise ValueError("Wrong field count")
@@ -57,7 +65,7 @@ def screen(root):
             seen[key] = None
             if r[6] not in ("tcp", "udp", "icmp") or not all(r[2:7]):
                 continue
-            if not (r[11].isdigit() and r[12].isdigit() and 0 < int(r[11]) + int(r[12]) <= 4294967295):
+            if not packets(r[11], r[12]):
                 continue
             try:
                 start = float(r[0])
@@ -69,16 +77,29 @@ def screen(root):
             j = bisect.bisect_right(starts, start + duration) - 1
             if r[-8] == "0" and r[-7] == "normal" and r[-3] == "background" and (j < 0 or ends[j] < start):
                 label = "outside_window_background"
-            elif r[-8] == "1" and j >= 0 and ends[j] >= start:
+            elif r[-8] == "1" and r[-7] in LABELS and j >= 0 and ends[j] >= start:
                 label = r[-7]
             else:
                 continue
             seen[key] = label
             families[label] += 1
-    if c["rows"] != 42020554:
+    if c["rows"] != EXPECTED:
         raise ValueError("Incomplete release")
+    c["unresolved_or_repeated"] = c["connections"] - sum(families.values())
     return dict(counts=c, window_count=len(pairs), provisional=families)
 
 
 if __name__ == "__main__":
-    print(json.dumps(screen(Path(sys.argv[1]))), flush=True)
+    try:
+        print(json.dumps(screen(Path(sys.argv[1]))), flush=True)
+    except (
+        ValueError,
+        IndexError,
+        KeyError,
+        OverflowError,
+        csv.Error,
+        zipfile.BadZipFile,
+        OSError,
+        StopIteration,
+    ):
+        sys.exit("Invalid IoT-SFC development evidence")

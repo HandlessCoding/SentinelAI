@@ -12,10 +12,10 @@ def fixture():
             ("genis", "train"),
             ("ton", "train"),
             ("ait", "train"),
-            ("d", "validation"),
-            ("e", "calibration"),
-            ("f", "evaluation"),
-            ("g", "evaluation"),
+            ("ctu", "validation"),
+            ("farm", "calibration"),
+            ("uwf", "evaluation"),
+            ("cesnet", "evaluation"),
         ]
     ):
         counts = {("benign", "baseline"): 4_600_000}
@@ -42,7 +42,7 @@ class SplitTests(unittest.TestCase):
         self.assertIsNone(plan(small))
         extra = replace(
             blocks[2],
-            project="extra",
+            project="iot_sfc",
             links=frozenset({"network-x", "device-x", "capture-x", "episode-x"}),
             receipt="extra",
         )
@@ -91,7 +91,7 @@ class SplitTests(unittest.TestCase):
     def test_sorted_global_ledger(self):
         from verification.phase1_split import reconcile_events
 
-        b = [replace(x, project="synthetic", counts={("benign", "base"): 1}) for x in fixture()[:2]]
+        b = [replace(x, project="genis", counts={("benign", "base"): 1}) for x in fixture()[:2]]
         first = ("1" * 64, 0, "benign", "base")
         last = ("2" * 64, 1, "benign", "base")
         self.assertIsNone(reconcile_events(b, [first, last]))
@@ -128,6 +128,10 @@ class SplitTests(unittest.TestCase):
             "nf-uq-nids-v3",
             "nf_cse_cic_ids2018_v1",
             "aws-2018",
+            "cic-ids2018",
+            "uwf-fall24-2",
+            "uwf-sum25-1",
+            "uwf-sum25-2",
         ):
             b = fixture()
             b[0] = replace(b[0], project=project)

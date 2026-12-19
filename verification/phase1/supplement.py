@@ -23,7 +23,7 @@ def summarize(events):
                 result["cross_capture_keys"] += 1
             if len({label for _, label in rows}) > 1:
                 result["conflicting_keys"] += 1
-        elif rows[0][1] != "unknown":
+        else:
             result[rows[0][1]] += 1
     return result
 
@@ -35,7 +35,7 @@ def packets(a, b):
 def uwf(root):
     events = defaultdict(list)
     counts = Counter()
-    manifest = json.loads((root / "manifest.json").read_text())
+    manifest = json.loads((Path(__file__).with_name("uwf_manifest.json")).read_text())
     if len(manifest) != 19 or len({row[0] for row in manifest}) != 19:
         raise ValueError("Incomplete UWF manifest")
     for name, digest, release, folder, url, size in manifest:
@@ -100,6 +100,8 @@ def cesnet(root):
             if not m.name.endswith("/train.csv"):
                 continue
             site = m.name.split("/")[-2]
+            if not re.fullmatch("Gafgyt|Mirai|Kaiji|Hailbot|Miori|Xorbot", targets[site][0]):
+                raise ValueError("Unknown sample")
             if site in seen or not m.isfile() or m.size > 50_000_000:
                 raise ValueError("Unexpected training member")
             seen.add(site)

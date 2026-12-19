@@ -13,6 +13,9 @@ REQUIRED = frozenset(
     {"botnet", "infiltration", "ddos", "dos", "brute_force", "web", "interception", "reconnaissance"}
 )
 ROLES = ("train", "validation", "calibration", "evaluation")
+# Registration is not evidence of clearance. The CSE campaign and pools
+# containing it deliberately have no development ID.
+PROJECTS = frozenset({"genis", "ton", "ait", "cesnet", "uwf", "ctu", "farm", "iot_sfc"})
 MAX_PLANS = 1_000_000
 
 
@@ -42,10 +45,9 @@ def _id(value: str) -> bool:
 
 
 def _choices(block: Block) -> tuple[str, ...]:
-    # A different export or a pool containing the campaign is still reserved.
-    compact = re.sub("[^a-z0-9]", "", block.project.casefold())
-    if block.role != "reserved" and (compact.startswith(("aws", "nfuqnids")) or "csecicids2018" in compact):
-        raise ValueError("CSE-CIC-IDS2018 parent is reserved by the dataset catalog")
+    # Only canonical lineage IDs are valid. All exports share the same ID.
+    if block.role != "reserved" and block.project not in PROJECTS:
+        raise ValueError("Unknown or reserved project. Supply an independently reviewed parent ID.")
     if block.role not in (*ROLES, "free", "reserved"):
         raise ValueError("Invalid role")
     for kind in ("network", "capture", "device", "episode"):

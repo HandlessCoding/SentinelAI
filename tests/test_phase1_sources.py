@@ -80,3 +80,47 @@ class SupplementTests(unittest.TestCase):
         self.assertTrue(packets("0", "4294967295"))
         for bad in ["-1", "4294967296", "", "0", "1.2"]:
             self.assertFalse(packets(bad, "0"))
+
+    def test_iot_repeated_and_unknown_rows(self):
+        from verification.phase1 import iot_screen
+        import tempfile
+        import zipfile
+        import hashlib
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "all_attacks_logs.json").write_text(
+                '{"attack_type":"scanning","start_time_utc":"1970-01-01T00:00:01Z","end_time_utc":"1970-01-01T00:00:02Z"}'
+            )
+            header = ",".join("col" + str(i) for i in range(21))
+
+            def row(t, label):
+                return f"{t},uid,a,1,b,2,tcp,service,0,0,0,1,1,1,{label},conn,x,x,x,x,x"
+
+            with zipfile.ZipFile(root / "iot_dataset_v7.zip", "w") as z:
+                z.writestr(
+                    "iot_dataset_v7.csv",
+                    "\n".join(
+                        [
+                            header,
+                            row(1, "scanning"),
+                            row(1, "scanning"),
+                            row(2, "private"),
+                            row(1.5, "scanning"),
+                        ]
+                    ),
+                )
+            with self.assertRaisesRegex(ValueError, "schema"):
+                iot_screen.screen(root)
+            with (
+                patch.object(iot_screen, "EXPECTED", 4),
+                patch.object(iot_screen, "SCHEMA", hashlib.sha256(header.encode()).hexdigest()),
+            ):
+                report = iot_screen.screen(root)
+                self.assertEqual(report["provisional"], {"scanning": 1})
+                self.assertEqual(report["counts"]["unresolved_or_repeated"], 3)
+                (root / "all_attacks_logs.json").write_text("bad")
+                with self.assertRaisesRegex(ValueError, "timeline"):
+                    iot_screen.screen(root)
