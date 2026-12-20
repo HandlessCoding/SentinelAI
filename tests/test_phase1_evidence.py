@@ -1,4 +1,5 @@
 import unittest
+from verification.phase1.iot_actor import classify
 import json
 from datetime import datetime
 from verification.phase1.ait_sensor import inspect_events
@@ -47,6 +48,7 @@ class EvidenceTests(unittest.TestCase):
         row = [""] * 89
         row[2], row[6], row[14] = "a", "b", "123"
         row[-3] = "Establish Foothold"
+        row[-4] = "Hijack Execution Flow: Path Interception by PATH Environment Variable"
         seen, counts = {}, Counter()
         unraveled.observe(row, seen, counts, True)
         row[2], row[6] = row[6], row[2]
@@ -56,6 +58,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(list(seen.values()), [None])
         self.assertEqual(counts["repeated_groups"], 1)
         self.assertEqual(counts["malformed"], 1)
+        self.assertEqual(counts["path_interception"], 1)
 
     def test_cross_capture_repeat(self):
         def fake(i, *, on_exact):
@@ -94,3 +97,20 @@ class SensorTests(unittest.TestCase):
         self.assertEqual(
             c, {"tls": 3, "tls_links": 2, "sites_multiple_tls": 1, "visible_posts": 1, "invalid": 1}
         )
+
+
+class AttributionTests(unittest.TestCase):
+    def test_actor_time_target_and_ordinal(self):
+        row = [""] * 87
+        row[0], row[2], row[4], row[-7] = "10", "a", "b", "scanning"
+        row[-3:] = ["window", "1", "originator"]
+        index = {("a", "scanning"): [(9, 11, {"b"}, 1)]}
+        self.assertEqual(classify(row, index), "explicit_zero")
+        row[4] = "c"
+        self.assertEqual(classify(row, index), "no_unique_source_window")
+        index["a", "scanning"].append((10, 12, None, 0))
+        self.assertEqual(classify(row, index), "broad_one")
+        row[4] = "b"
+        self.assertEqual(classify(row, index), "no_unique_source_window")
+        row[0] = "8"
+        self.assertEqual(classify(row, index), "no_unique_source_window")
