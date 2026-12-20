@@ -57,7 +57,7 @@ def classify(label):
     return "unknown"
 
 
-def reconcile(i):
+def reconcile(i, *, inspect_candidates=None):
     if not 42 <= i <= 54:
         raise ValueError("Outside CTU-13")
     c = collections.Counter()
@@ -144,6 +144,8 @@ def reconcile(i):
         c[tag + "_src_packets"] += sp
         c[tag + "_dst_packets"] += dp
 
+    if inspect_candidates is not None:
+        inspect_candidates(counts)
     return dict(c)
 
 

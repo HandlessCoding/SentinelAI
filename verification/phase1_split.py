@@ -130,6 +130,38 @@ def _assignments(blocks, choices):
                 stack.append((roles + (role,), seen | links))
 
 
+def missing_coverage(blocks):
+    """Necessary per-family checks only. Passing does not certify a split.
+
+    Even if every other available training block could coexist, a mixed
+    evaluation network must leave two independent-of-evaluation variants.
+    """
+    choices = [_choices(b) for b in blocks]
+    links = [frozenset(x.strip().casefold() for x in b.links) for b in blocks]
+    reserved = frozenset().union(*(s for s, c in zip(links, choices, strict=True) if c == ("reserved",)))
+    available = [i for i, s in enumerate(links) if s.isdisjoint(reserved)]
+    missing = set()
+    for family in REQUIRED:
+        variants = {i: {v for f, v in blocks[i].counts if f == family} for i in available}
+        train = [i for i in available if "train" in choices[i] and variants[i]]
+        for j in available:
+            if "evaluation" not in choices[j] or not variants[j]:
+                continue
+            if not any(f == "benign" for f, _ in blocks[j].counts):
+                continue
+            possible = set()
+            for i in train:
+                if links[i].isdisjoint(links[j]):
+                    possible.update(variants[i])
+                if len(possible) >= 2:
+                    break
+            if len(possible) >= 2:
+                break
+        else:
+            missing.add(family)
+    return frozenset(missing)
+
+
 def _search(blocks: list[Block]) -> Proposal | None:
     """Maximize training rows over reviewed blocks, including fixed exclusions."""
     receipts = set()
@@ -139,6 +171,8 @@ def _search(blocks: list[Block]) -> Proposal | None:
             raise ValueError("Repeated receipt")
         receipts.add(b.receipt.strip().casefold())
         choices.append(_choices(b))
+    if missing_coverage(blocks):
+        return None
     best = None
     for roles in _assignments(blocks, choices):
         active = [(b, r) for b, r in zip(blocks, roles, strict=True) if r in ROLES]
