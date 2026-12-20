@@ -30,7 +30,7 @@ def executions(lines):
             continue
         args = re.findall(rb' a(\d+)=(?:"([^"]*)"|([0-9A-F]+))', line)
         count = re.search(rb" argc=(\d+) ", line)
-        if count and args and [int(i) for i, _, _ in args] == list(range(int(count[1]))):
+        if count and args and len(args) == int(count[1]) and all(int(a[0]) == j for j, a in enumerate(args)):
             records[event] = b" ".join(value or bytes.fromhex(raw.decode()) for _, value, raw in args)
     return [(float(event.split(b":")[0]), records[event]) for event in success & records.keys()]
 
@@ -112,6 +112,8 @@ def run(root):
     for path in archives:
         flows = []
         with ZipFile(path) as z:
+            if len(z.infolist()) > 100000 or sum(x.file_size for x in z.infolist()) > 8_000_000_000:
+                raise ValueError("CAM archive exceeds reviewed bounds")
             for name in z.namelist():
                 if not name.endswith("/eve.json"):
                     continue
@@ -131,13 +133,16 @@ def run(root):
                 counts["rfb_flows"] += len(flows)
                 digest, n = inspect_run(z, flows)
                 links.append(digest)
-                counts[path.stem + "_executions"] = n
+                counts["executions"] += n
     counts["distinct_links"] = len(set(links))
     counts["shared_links"] = sum(len(sources[k]) > 1 for k in links)
     return counts
 
 
 if __name__ == "__main__":
-    import sys
+    try:
+        import sys
 
-    print(json.dumps(run(Path(sys.argv[1])), indent=2))
+        print(json.dumps(run(Path(sys.argv[1])), indent=2))
+    except Exception:
+        sys.exit("Invalid or unavailable cam_vnc evidence")

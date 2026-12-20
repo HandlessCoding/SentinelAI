@@ -1,4 +1,7 @@
 import unittest
+import json
+from datetime import datetime
+from verification.phase1.ait_sensor import inspect_events
 from collections import Counter
 from dataclasses import replace
 from unittest.mock import patch
@@ -36,6 +39,7 @@ class EvidenceTests(unittest.TestCase):
         for n in (1, 2, 3):
             counts = iot_pairs.reconcile([row] * n, {key: sig}, Counter())
             self.assertEqual(counts["singleton_matches"], int(n == 1))
+            self.assertEqual(counts["displaced_matches"], int(n > 1))
         row[11:13] = ["2", "1"]
         self.assertEqual(iot_pairs.reconcile([row], {key: sig}, Counter())["singleton_matches"], 0)
 
@@ -64,3 +68,29 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["normal_unique"], 0)
         self.assertEqual(result["botnet_unique"], 13)
         self.assertEqual(result["repeated_keys"], 1)
+
+
+class SensorTests(unittest.TestCase):
+    def test_same_source_and_window(self):
+        post = datetime(2020, 1, 1)
+        base = {
+            "src_ip": "a",
+            "proto": "TCP",
+            "src_port": 1,
+            "dest_ip": "b",
+            "dest_port": 2,
+            "event_type": "tls",
+            "timestamp": post.isoformat(),
+        }
+        events = [
+            base,
+            base,
+            dict(base, src_port=2),
+            dict(base, src_port=3, src_ip="c"),
+            dict(base, src_port=4, timestamp="2020-01-01T00:01:00"),
+            dict(base, event_type="http", http={"http_method": "POST"}),
+        ]
+        c = inspect_events([json.dumps(x) for x in events] + ["{"], post, "a")
+        self.assertEqual(
+            c, {"tls": 3, "tls_links": 2, "sites_multiple_tls": 1, "visible_posts": 1, "invalid": 1}
+        )

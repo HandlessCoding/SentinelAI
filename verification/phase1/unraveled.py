@@ -87,4 +87,7 @@ def screen(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(screen(Path(sys.argv[1])), indent=2))
+    try:
+        print(json.dumps(screen(Path(sys.argv[1])), indent=2))
+    except Exception:
+        sys.exit("Invalid or unavailable unraveled evidence")

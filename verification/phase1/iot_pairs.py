@@ -68,12 +68,23 @@ def reconcile(rows, lookup, counts):
         elif lookup[key] in (True, False):
             if lookup[key] is True:
                 counts["singleton_matches"] -= 1
+                counts["displaced_matches"] += 1
             counts["csv_repeat_excess"] += 1
             lookup[key] = False
         else:
             ok = row[11].isdigit() and row[12].isdigit() and lookup[key] == signature(row, row[11], row[12])
             counts["singleton_matches" if ok else "disagree_or_incomplete"] += 1
             lookup[key] = ok
+    outcomes = (
+        "absent",
+        "raw_ambiguous_or_incomplete",
+        "csv_repeat_excess",
+        "displaced_matches",
+        "singleton_matches",
+        "disagree_or_incomplete",
+    )
+    if sum(counts[k] for k in outcomes) != counts["connections"]:
+        raise ValueError("Incomplete connection accounting")
     return counts
 
 
@@ -91,4 +102,7 @@ def screen(raw, processed):
 
 
 if __name__ == "__main__":
-    print(json.dumps(screen(Path(sys.argv[1]), Path(sys.argv[2])), indent=2))
+    try:
+        print(json.dumps(screen(Path(sys.argv[1]), Path(sys.argv[2])), indent=2))
+    except Exception:
+        sys.exit("Invalid or unavailable iot_pairs evidence")

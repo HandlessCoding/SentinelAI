@@ -6,6 +6,9 @@ from verification.phase1.cam_vnc import executions, matches, utc
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_oversized_count(self):
+        self.assertEqual(executions([b'type=EXECVE msg=audit(1.1:7) argc=9999999999 a0="A"']), [])
+
     def test_success_needs_matching_event(self):
         event = b'type=EXECVE msg=audit(1.1:7) argc=2 a0="A" a1=42'
         ok = b"type=SYSCALL msg=audit(1.1:7) arch=c000003e syscall=59 success=yes"

@@ -124,7 +124,10 @@ def audit_all():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1:
-        print(json.dumps(audit_all()))
-    for arg in sys.argv[1:]:
-        print(json.dumps({int(arg): audit(int(arg))}), flush=True)
+    try:
+        if len(sys.argv) == 1:
+            print(json.dumps(audit_all()))
+        for arg in sys.argv[1:]:
+            print(json.dumps({int(arg): audit(int(arg))}), flush=True)
+    except Exception:
+        sys.exit("Invalid or unavailable ctu_bro evidence")
