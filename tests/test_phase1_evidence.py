@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from verification.phase1.iot_actor import classify
 import json
 from datetime import datetime
@@ -114,3 +115,28 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual(classify(row, index), "no_unique_source_window")
         row[0] = "8"
         self.assertEqual(classify(row, index), "no_unique_source_window")
+
+
+class ParityReportTests(unittest.TestCase):
+    def test_retained_counts_and_capacity(self):
+        root = Path(__file__).resolve().parents[1] / "docs/research/level-2"
+        report = json.loads((root / "phase1_ctu_parity.json").read_text())
+        previous = json.loads((root / "phase1_arithmetic.json").read_text())["inputs"]
+        self.assertEqual(set(report["captures"]), set(map(str, range(42, 55))))
+        totals = Counter()
+        for capture in report["captures"].values():
+            self.assertRegex(capture.pop("sha256"), "^[0-9a-f]{64}$")
+            totals.update(capture)
+            for tag in ("normal", "botnet"):
+                key = tag + "_candidates"
+                self.assertEqual(
+                    capture[key], sum(n for k, n in capture.items() if k.startswith(tag + "_") and k != key)
+                )
+        for k, n in totals.items():
+            self.assertEqual(n, report["totals"][k])
+        for tag, family in (("normal", "benign"), ("botnet", "botnet")):
+            self.assertEqual(totals[tag + "_candidates"], previous["ctu"][family])
+            self.assertEqual(totals[tag + "_exact"], report["totals"][tag + "_unique"])
+        ceiling = sum(sum(v.values()) for k, v in previous.items() if k not in ("ton", "ctu"))
+        ceiling += totals["normal_exact"] + totals["botnet_exact"]
+        self.assertEqual(14_000_000 - ceiling, 2_109_384)

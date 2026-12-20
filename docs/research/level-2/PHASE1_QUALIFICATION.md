@@ -2,6 +2,8 @@
 
 **Training paused.** AWS is excluded, and any three independently qualified core projects can satisfy the source rule. The previous mandatory AWS conflict is resolved. The [current checkpoint](phase1_checkpoint.json) has zero certified rows. The 14,000,000-row minimum has no upper cap. No earlier role changed and no model was fitted, calibrated or scored.
 
+See the [paired evidence audit](PHASE1_EVIDENCE.md) for the subsequent checks. Its CTU results narrow the earlier candidate screen below.
+
 ## Option A capacity and eligibility
 
 A numerical screen can fit **24,277,488** rows under the percentage limits without AWS or any IoT-SFC background credit. This is the maximum for the [listed counts and relaxed constraints](phase1_arithmetic.json) only. Without IoT-SFC the same six-source pool reaches 13,014,022. The calculation treats individual rows as selectable, uses provisional mappings and ignores reserves. It cannot establish complete family coverage, variant support or independence. In particular it contains no confirmed infiltration stratum. Do not use it as a training manifest.
